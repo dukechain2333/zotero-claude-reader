@@ -1,0 +1,26 @@
+{
+  "name": "zotero-claude-reader",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ask Claude Code about passages, formulas and figures without leaving the Zotero reader.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "node --test \"test/unit/*.test.ts\"",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
+    "katex": "0.19.6",
+    "marked": "18.4.5",
+    "preact": "11.3.0",
+    "typescript": "7.1.2"
+  }
+}

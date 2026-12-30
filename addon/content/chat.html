@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- This page runs with Zotero's privileges. Nothing from an answer or a
+         paper may run as code here or load anything from the network. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src chrome://claude-reader; style-src chrome://claude-reader; font-src chrome://claude-reader; img-src data:"
+    />
+    <title>Claude</title>
+    <link rel="stylesheet" href="katex/katex.css" />
+    <link rel="stylesheet" href="chat.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="chat.js"></script>
+  </body>
+</html>

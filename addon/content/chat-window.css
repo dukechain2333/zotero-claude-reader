@@ -1,0 +1,10 @@
+:root {
+  color-scheme: light dark;
+  background: light-dark(#f2f2f2, #303030);
+}
+
+#chat {
+  flex: 1;
+  margin: 8px;
+  border: 0;
+}

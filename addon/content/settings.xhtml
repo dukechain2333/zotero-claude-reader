@@ -1,0 +1,142 @@
+<!-- Settings page. Zotero loads it as a XUL fragment and connects every
+     `preference` attribute to the setting of that name. -->
+<vbox id="claude-reader-settings" onload="Zotero.ClaudeReader.initSettings(window)">
+  <vbox class="main-section">
+    <groupbox>
+      <label><html:h2>Claude Code</html:h2></label>
+      <html:p id="claude-reader-status" class="claude-reader-status" />
+      <hbox align="center">
+        <label value="Path to claude:" control="claude-reader-executable" />
+        <html:input
+          id="claude-reader-executable"
+          type="text"
+          placeholder="Found automatically"
+          preference="extensions.claude-reader.executable"
+        />
+        <button id="claude-reader-check" label="Check Again" />
+      </hbox>
+    </groupbox>
+
+    <groupbox>
+      <label><html:h2>Billing</html:h2></label>
+      <hbox align="center">
+        <label value="Pay for questions with:" control="claude-reader-billing" />
+        <menulist id="claude-reader-billing" preference="extensions.claude-reader.billing.mode" native="true">
+          <menupopup>
+            <menuitem value="api-first" label="API credit first, then subscription" />
+            <menuitem value="subscription-first" label="Subscription first, then API credit" />
+            <menuitem value="subscription" label="Subscription only" />
+            <menuitem value="api" label="API key only" />
+          </menupopup>
+        </menulist>
+      </hbox>
+      <html:p>
+        The subscription is the account that Claude Code is signed in to on this computer. Without an API key, all
+        questions use it.
+      </html:p>
+      <html:p>
+        To use the monthly API credit of a Max plan, link a Claude Console organization to the plan, create an API key
+        in that organization, and save the key here.
+        <label
+          is="zotero-text-link"
+          href="https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans"
+          value="How the monthly credit works"
+        />
+      </html:p>
+      <hbox align="center">
+        <label value="API key:" control="claude-reader-key" />
+        <html:input id="claude-reader-key" type="password" autocomplete="off" />
+        <button id="claude-reader-key-save" label="Save Key" />
+        <button id="claude-reader-key-remove" label="Remove Key" />
+      </hbox>
+      <html:p>The key is kept with Zotero's saved passwords and is only given to Claude Code.</html:p>
+      <hbox align="center">
+        <label value="Stop using the key after $" control="claude-reader-budget" />
+        <html:input
+          id="claude-reader-budget"
+          type="number"
+          min="0"
+          step="1"
+          preference="extensions.claude-reader.billing.monthlyBudget"
+        />
+        <label value="a month. A new month starts on day" control="claude-reader-reset-day" />
+        <html:input
+          id="claude-reader-reset-day"
+          type="number"
+          min="1"
+          max="31"
+          step="1"
+          preference="extensions.claude-reader.billing.resetDay"
+        />
+      </hbox>
+      <html:p>The credit is renewed together with the plan, so enter the day of the month on which your plan renews.</html:p>
+      <html:p id="claude-reader-spent" />
+    </groupbox>
+
+    <groupbox>
+      <label><html:h2>Conversations</html:h2></label>
+      <hbox align="center">
+        <label value="Start new conversations in:" />
+        <html:span id="claude-reader-folder" class="claude-reader-path" />
+        <button id="claude-reader-folder-choose" label="Choose Folder…" />
+        <button id="claude-reader-folder-clear" label="Use No Folder" />
+      </hbox>
+      <hbox align="center">
+        <label value="Model:" control="claude-reader-model" />
+        <html:input
+          id="claude-reader-model"
+          type="text"
+          placeholder="Claude Code's default"
+          title="fable, opus, sonnet, haiku or a full model name"
+          preference="extensions.claude-reader.model"
+        />
+        <label value="Effort:" control="claude-reader-effort" />
+        <menulist id="claude-reader-effort" preference="extensions.claude-reader.effort" native="true">
+          <menupopup>
+            <menuitem value="" label="Default" />
+            <menuitem value="low" label="Low" />
+            <menuitem value="medium" label="Medium" />
+            <menuitem value="high" label="High" />
+            <menuitem value="xhigh" label="Extra high" />
+            <menuitem value="max" label="Max" />
+          </menupopup>
+        </menulist>
+      </hbox>
+      <hbox align="center">
+        <label value="Send with the first question:" control="claude-reader-context" />
+        <menulist id="claude-reader-context" preference="extensions.claude-reader.context" native="true">
+          <menupopup>
+            <menuitem value="full" label="The text of the whole paper" />
+            <menuitem value="nearby" label="The pages around the selection" />
+            <menuitem value="selection" label="Only the selection" />
+          </menupopup>
+        </menulist>
+      </hbox>
+      <html:p>Claude can always search the rest of the paper's text when an answer needs it.</html:p>
+      <checkbox label="Let Claude search the web" preference="extensions.claude-reader.webAccess" native="true" />
+      <checkbox
+        label="Load my Claude Code customizations"
+        preference="extensions.claude-reader.customizations"
+        native="true"
+      />
+      <html:p class="claude-reader-indented">
+        Your CLAUDE.md files, skills, plugins, hooks and MCP servers. They make every question larger, and hooks can run
+        commands.
+      </html:p>
+    </groupbox>
+
+    <groupbox>
+      <label><html:h2>Instructions</html:h2></label>
+      <label value="What Claude should always keep in mind:" control="claude-reader-instructions" />
+      <html:textarea
+        id="claude-reader-instructions"
+        rows="4"
+        placeholder="For example: Quote the sentence that your answer is based on."
+        preference="extensions.claude-reader.instructions"
+      />
+      <label value="One-click questions, one “Label | Question” per line:" control="claude-reader-quick-prompts" />
+      <html:textarea id="claude-reader-quick-prompts" rows="4" preference="extensions.claude-reader.quickPrompts" />
+      <html:p>The first one is also in the menu that appears when you select text.</html:p>
+    </groupbox>
+  </vbox>
+</vbox>

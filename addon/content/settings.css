@@ -1,0 +1,42 @@
+#claude-reader-settings p {
+  margin: 2px 4px 6px;
+  color: var(--fill-secondary);
+}
+
+#claude-reader-settings :is(input[type="text"], input[type="password"]) {
+  flex: 1;
+  min-width: 90px;
+}
+
+#claude-reader-settings input[type="number"] {
+  width: 60px;
+}
+
+#claude-reader-settings textarea {
+  margin: 2px 4px 8px;
+  resize: vertical;
+}
+
+#claude-reader-settings .claude-reader-status {
+  overflow-wrap: anywhere;
+}
+
+#claude-reader-settings .claude-reader-status[data-state="ok"] {
+  color: var(--fill-primary);
+}
+
+#claude-reader-settings .claude-reader-status[data-state="problem"] {
+  color: var(--accent-red);
+}
+
+#claude-reader-settings .claude-reader-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#claude-reader-settings .claude-reader-indented {
+  margin-inline-start: 24px;
+}
