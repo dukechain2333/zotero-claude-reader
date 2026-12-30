@@ -11,9 +11,24 @@ pref("extensions.claude-reader.effort", "");
 pref("extensions.claude-reader.context", "full");
 pref("extensions.claude-reader.webAccess", false);
 pref("extensions.claude-reader.customizations", false);
+// Let Claude read the notes on a paper, and add notes and pictures to it.
+pref("extensions.claude-reader.libraryTools", true);
 // Folder for new conversations. Empty: No folder.
 pref("extensions.claude-reader.defaultFolder", "");
 pref("extensions.claude-reader.trustedFolders", "[]");
 pref("extensions.claude-reader.instructions", "");
+// For example "French". Empty: the first language of Zotero or the system that is not English.
+pref("extensions.claude-reader.translation.language", "");
+// Empty: sonnet
+pref("extensions.claude-reader.translation.model", "");
+// highlight | box | none
+pref("extensions.claude-reader.marks", "highlight");
+// Keep conversations as Zotero notes, which Zotero syncs.
+pref("extensions.claude-reader.notes", true);
+// Add notes and pictures to group libraries too, where all members can see them.
+pref("extensions.claude-reader.notes.groups", false);
+pref("extensions.claude-reader.notes.checkedAt", 0);
+pref("extensions.claude-reader.panel.open", false);
+pref("extensions.claude-reader.panel.width", 400);
 // One "Label | Prompt" per line. Empty: the built-in prompts.
 pref("extensions.claude-reader.quickPrompts", "");

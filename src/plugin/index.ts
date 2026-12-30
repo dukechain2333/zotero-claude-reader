@@ -1,22 +1,24 @@
 // Entry point. bootstrap.js calls startup() and shutdown().
 
 import { loadLedger } from "./billing/ledger.ts";
+import { stopToolServer } from "./claude/mcp-server.ts";
 import { killAll } from "./claude/process.ts";
 import { stopAll } from "./conversations/service.ts";
 import { log, logError } from "./env.ts";
+import { startSync, stopSync } from "./notes/sync.ts";
 import { registerReaderHooks, removeReaderElements } from "./reader/hooks.ts";
-import { registerSection, unregisterSection } from "./ui/panel.ts";
+import { registerNoteLinks, removeNoteLinks } from "./ui/note-links.ts";
+import { addPanel, removePanel, removePanels } from "./ui/panel.ts";
 import { initSettings, registerSettings } from "./ui/settings.ts";
-
-const FTL = "claude-reader.ftl";
 
 export async function startup({ version, rootURI }: { version: string; rootURI: string }): Promise<void> {
   await Zotero.initializationPromise;
-  for (const window of Zotero.getMainWindows()) addToWindow(window);
-  registerSection();
+  for (const window of Zotero.getMainWindows()) addPanel(window);
   registerReaderHooks();
+  registerNoteLinks();
   await registerSettings(rootURI);
   loadLedger().catch(logError);
+  startSync();
   // settings.xhtml has no other way to reach the plugin.
   Zotero.ClaudeReader = { initSettings };
   log(`Version ${version} started`);
@@ -25,16 +27,12 @@ export async function startup({ version, rootURI }: { version: string; rootURI: 
 export function shutdown(): void {
   stopAll();
   killAll();
+  stopToolServer();
+  stopSync();
   removeReaderElements();
-  unregisterSection();
-  for (const window of Zotero.getMainWindows()) removeFromWindow(window);
+  removeNoteLinks();
+  removePanels();
   delete Zotero.ClaudeReader;
 }
 
-export function addToWindow(window: any): void {
-  window.MozXULElement.insertFTLIfNeeded(FTL);
-}
-
-export function removeFromWindow(window: any): void {
-  window.document.querySelector(`[href="${FTL}"]`)?.remove();
-}
+export { addPanel as addToWindow, removePanel as removeFromWindow };

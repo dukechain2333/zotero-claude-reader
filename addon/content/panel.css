@@ -1,0 +1,60 @@
+/* The chat's column in Zotero's main window. */
+
+#claude-reader-panel {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  min-width: 280px;
+  border-inline-start: var(--material-panedivider);
+  background: var(--material-sidepane);
+}
+
+#claude-reader-panel[hidden] {
+  display: none;
+}
+
+#claude-reader-panel > iframe {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+}
+
+.claude-reader-resizer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -4px;
+  z-index: 1;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+/* Zotero keeps 570px for the document, which leaves too little for a third column. */
+#appcontent:has(+ #claude-reader-panel:not([hidden])) {
+  min-width: 320px;
+}
+
+#appcontent:has(+ #claude-reader-panel:not([hidden])) #tabs-deck {
+  min-width: 280px;
+}
+
+/* 357px is the least that Zotero gives its own side pane. */
+#appcontent:has(+ #claude-reader-panel:not([hidden])):has(
+    #zotero-context-pane.standard:not([collapsed="true"])
+  ) {
+  min-width: 637px;
+}
+
+/* In Zotero's stacked layout, the side pane has a fixed position at the bottom of
+   the window. This keeps it next to the chat instead of on top of it. */
+#appcontent:has(+ #claude-reader-panel:not([hidden])):has(#zotero-context-pane.stacked) {
+  contain: layout;
+}
+
+#claude-reader-button {
+  list-style-image: url("icons/chat-20.svg");
+}
+
+#claude-reader-button[disabled="true"] {
+  opacity: 0.4;
+}

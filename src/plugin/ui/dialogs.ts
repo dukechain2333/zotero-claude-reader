@@ -27,7 +27,7 @@ export function confirmFolder(window: any, path: string): boolean {
     window,
     "Do you trust this folder?",
     `${path}\n\n` +
-      "Claude will be able to read the files in this folder. From Zotero, it cannot change files or run commands.\n\n" +
+      "Claude will be able to read the files in this folder. From Zotero, it cannot change them or run commands.\n\n" +
       "Claude Code will also remember this folder as trusted, so only continue if you know what is in it.",
     "Trust Folder",
   );

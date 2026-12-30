@@ -118,13 +118,12 @@ function parseLine(line: string): any {
 
 /** Runs a short command and returns its output. */
 export async function runCommand(
-  options: Omit<SpawnOptions, "cwd"> & { cwd?: string; timeoutMs: number },
+  options: Omit<SpawnOptions, "cwd" | "apiKey"> & { timeoutMs: number },
 ): Promise<ExitInfo & { stdout: string }> {
   const proc = await Subprocess.call({
     command: options.executable,
     arguments: options.args,
     environment: buildEnvironment(Subprocess.getEnvironment(), options.extraPath, null, Zotero.isWin),
-    ...(options.cwd ? { workdir: options.cwd } : {}),
     stderr: "pipe",
   });
   const readAll = async (pipe: any) => {

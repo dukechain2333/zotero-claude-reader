@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dollars, folderName, formatResetTime, modelName, percent, relativeTime } from "../../src/chat/format.ts";
+import { dollars, folderName, formatResetTime, modelName, percent, relativeTime } from "../../src/shared/format.ts";
 import { parseQuickPrompts } from "../../src/shared/quick-prompts.ts";
 
 test("model names", () => {

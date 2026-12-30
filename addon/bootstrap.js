@@ -1,11 +1,15 @@
-/* global Components, Services */
+/* global APP_STARTUP, ChromeUtils, Components, Services */
 
 let chrome;
 let plugin;
 
 function install() {}
 
-async function startup({ version, rootURI }) {
+async function startup({ version, rootURI }, reason) {
+  // After an update, Zotero would go on with the styles and icons of the old version.
+  if (reason !== APP_STARTUP) {
+    ChromeUtils.clearResourceCache({ types: ["stylesheet", "image"], target: "chrome" });
+  }
   const manager = Components.classes["@mozilla.org/addons/addon-manager-startup;1"].getService(
     Components.interfaces.amIAddonManagerStartup,
   );

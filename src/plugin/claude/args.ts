@@ -1,4 +1,4 @@
-// Builds the command line for one turn of `claude -p`.
+// Builds the command lines for `claude -p`.
 
 export interface TurnOptions {
   sessionId: string;
@@ -12,6 +12,8 @@ export interface TurnOptions {
   /** Folders Claude may read besides the working directory. */
   readableDirs: string[];
   webAccess: boolean;
+  /** The plugin's own tools, and the file that says how to reach them. */
+  ownTools?: { configPath: string; names: string[] };
   /** Load the user's CLAUDE.md, skills, plugins, hooks and MCP servers. */
   customizations: boolean;
   /** Needed to resume a session that another credential started. */
@@ -21,8 +23,9 @@ export interface TurnOptions {
 }
 
 /**
- * Options that keep a turn read-only. If the installed Claude Code does not
- * know one of them, the plugin refuses to run rather than run without it.
+ * Options that keep Claude away from the user's files and settings. If the
+ * installed Claude Code does not know one of them, the plugin refuses to run
+ * rather than run without it.
  */
 export const REQUIRED_FLAGS = [
   "--input-format",
@@ -30,6 +33,7 @@ export const REQUIRED_FLAGS = [
   "--include-partial-messages",
   "--session-id",
   "--resume",
+  "--no-session-persistence",
   "--name",
   "--tools",
   "--allowedTools",
@@ -37,6 +41,9 @@ export const REQUIRED_FLAGS = [
   "--permission-prompts",
   "--restricted",
   "--safe-mode",
+  "--setting-sources",
+  "--disable-slash-commands",
+  "--mcp-config",
   "--strict-mcp-config",
   "--system-prompt",
   "--system-prompt-snapshot",
@@ -46,6 +53,11 @@ export const REQUIRED_FLAGS = [
 
 const READ_TOOLS = ["Read", "Grep", "Glob"];
 const WEB_TOOLS = ["WebSearch", "WebFetch"];
+/**
+ * Lets Claude Code load the tools of the user's MCP servers when a question
+ * needs them. Without it, all of them, often hundreds, are in every request.
+ */
+const TOOL_SEARCH = "ToolSearch";
 
 const STREAMING = [
   "-p",
@@ -54,11 +66,24 @@ const STREAMING = [
   "--verbose",
 ];
 
-/** Turns off everything that comes from the user's or a project's settings. */
-const NO_CUSTOMIZATIONS = ["--safe-mode", "--restricted", "--strict-mcp-config"];
+/** Turns off everything that comes from the user's or a project's settings, but not `--mcp-config`. */
+const NO_CUSTOMIZATIONS = ["--setting-sources", "", "--restricted", "--strict-mcp-config", "--disable-slash-commands"];
 
+/** For requests that need no tools at all. */
+const NO_TOOLS = ["--tools", "", "--safe-mode", "--restricted", "--strict-mcp-config"];
+
+/** Nobody can answer a permission prompt here, so deny instead of waiting. */
+const NO_PROMPTS = ["--permission-prompts", "none"];
+
+/** One question in a conversation, which Claude Code records as a session. */
 export function buildTurnArgs(options: TurnOptions): string[] {
-  const tools = options.webAccess ? [...READ_TOOLS, ...WEB_TOOLS] : READ_TOOLS;
+  const { ownTools } = options;
+  const tools = [
+    ...READ_TOOLS,
+    ...(options.webAccess ? WEB_TOOLS : []),
+    ...(options.customizations ? [TOOL_SEARCH] : []),
+  ];
+  const allowed = [...(options.webAccess ? WEB_TOOLS : []), ...(ownTools?.names ?? [])];
   const args = [
     ...STREAMING,
     "--include-partial-messages",
@@ -68,10 +93,10 @@ export function buildTurnArgs(options: TurnOptions): string[] {
     // conversation in the Claude app or a terminal, it uses the normal prompt.
     "--system-prompt-snapshot", "off",
     "--tools", tools.join(","),
-    // Nobody can answer a permission prompt here, so deny instead of waiting.
-    "--permission-prompts", "none",
+    ...NO_PROMPTS,
   ];
-  if (options.webAccess) args.push("--allowedTools", WEB_TOOLS.join(","));
+  if (allowed.length) args.push("--allowedTools", allowed.join(","));
+  if (ownTools) args.push("--mcp-config", ownTools.configPath);
   for (const dir of options.readableDirs) args.push("--add-dir", dir);
   if (!options.customizations) args.push(...NO_CUSTOMIZATIONS);
   if (options.title) args.push("--name", options.title);
@@ -84,15 +109,30 @@ export function buildTurnArgs(options: TurnOptions): string[] {
   return args;
 }
 
+/** A request for one piece of text, of which Claude Code keeps no record. */
+export function buildOneShotArgs(options: {
+  systemPrompt: string;
+  model: string;
+  effort: string;
+  maxBudgetUSD?: number;
+}): string[] {
+  const args = [
+    ...STREAMING,
+    "--include-partial-messages",
+    "--no-session-persistence",
+    "--system-prompt", options.systemPrompt,
+    ...NO_TOOLS,
+    ...NO_PROMPTS,
+  ];
+  if (options.model) args.push("--model", options.model);
+  if (options.effort) args.push("--effort", options.effort);
+  if (options.maxBudgetUSD !== undefined) args.push("--max-budget-usd", options.maxBudgetUSD.toFixed(2));
+  return args;
+}
+
 /** A session process that only answers control requests, such as a folder move. */
 export function buildControlArgs(sessionId: string): string[] {
-  return [
-    ...STREAMING,
-    "--resume", sessionId,
-    "--tools", "",
-    "--permission-prompts", "none",
-    ...NO_CUSTOMIZATIONS,
-  ];
+  return [...STREAMING, "--resume", sessionId, ...NO_TOOLS, ...NO_PROMPTS];
 }
 
 const KEPT_VARIABLES = new Set([
@@ -116,7 +156,11 @@ export function buildEnvironment(
   apiKey: string | null,
   isWindows: boolean,
 ): Record<string, string> {
-  const environment: Record<string, string> = {};
+  const environment: Record<string, string> = {
+    // An answer does not have to wait until all MCP servers of the user have
+    // started. Claude Code still waits for the one of the plugin.
+    CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "0",
+  };
   let pathName = "PATH";
   for (const [name, value] of Object.entries(inherited)) {
     if (/^(ANTHROPIC|CLAUDE)/i.test(name) && !KEPT_VARIABLES.has(name)) continue;

@@ -1,6 +1,7 @@
+import { folderName, relativeTime } from "../shared/format.ts";
 import type { ChatActions, ChatState } from "../shared/host.ts";
+import type { MarkStyle } from "../shared/types.ts";
 import { thenFocus } from "./composer.tsx";
-import { folderName, relativeTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { Menu, MenuHeading, MenuItem, MenuSeparator } from "./menu.tsx";
 
@@ -9,7 +10,12 @@ interface Props {
   actions: ChatActions;
 }
 
-export function Header({ state, actions }: Props) {
+interface HeaderProps extends Props {
+  onSaveAsNote(): void;
+  onClose?(): void;
+}
+
+export function Header({ state, actions, onSaveAsNote, onClose }: HeaderProps) {
   const { conversation, conversations } = state;
   return (
     <header class="header">
@@ -48,7 +54,24 @@ export function Header({ state, actions }: Props) {
       >
         <Icon name="plus" />
       </button>
+      {state.canSaveNotes && (
+        <button
+          type="button"
+          class="icon-button"
+          title="Save as note: bring conversations together in one note"
+          aria-label="Save as note"
+          disabled={!conversations.length || (state.noteTask !== null && state.noteTask.state !== "saved")}
+          onClick={onSaveAsNote}
+        >
+          <Icon name="noteAdd" />
+        </button>
+      )}
       <MoreMenu state={state} actions={actions} />
+      {onClose && (
+        <button type="button" class="icon-button" title="Close" aria-label="Close" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      )}
     </header>
   );
 }
@@ -67,7 +90,7 @@ function LocationMenu({ state, actions }: Props) {
       label={
         <>
           <Icon name="folder" size={13} />
-          <span class="ellipsis">{path ? folderName(path) : "No folder"}</span>
+          <span class="ellipsis folder-name">{path ? folderName(path) : "No folder"}</span>
         </>
       }
     >
@@ -91,6 +114,8 @@ function LocationMenu({ state, actions }: Props) {
   );
 }
 
+const MARK_STYLES: Record<MarkStyle, string> = { highlight: "Highlight", box: "Box", none: "None" };
+
 function MoreMenu({ state, actions }: Props) {
   const { conversation, running } = state;
   const started = conversation?.session?.started === true;
@@ -101,6 +126,9 @@ function MoreMenu({ state, actions }: Props) {
       </MenuItem>
       <MenuItem disabled={!started} onSelect={actions.copyResumeCommand}>
         Copy terminal command
+      </MenuItem>
+      <MenuItem disabled={!conversation?.notes?.keys.length} onSelect={actions.openNote}>
+        Open Zotero note
       </MenuItem>
       <MenuSeparator />
       <MenuItem disabled={!conversation} onSelect={() => actions.renameConversation(conversation!.id)}>
@@ -113,6 +141,17 @@ function MoreMenu({ state, actions }: Props) {
       >
         Delete…
       </MenuItem>
+      <MenuSeparator />
+      <MenuHeading>Marks in the document</MenuHeading>
+      {Object.entries(MARK_STYLES).map(([style, label]) => (
+        <MenuItem
+          key={style}
+          checked={style === state.markStyle}
+          onSelect={() => actions.setMarkStyle(style as MarkStyle)}
+        >
+          {label}
+        </MenuItem>
+      ))}
       <MenuSeparator />
       <MenuItem onSelect={actions.openSettings}>Settings…</MenuItem>
     </Menu>

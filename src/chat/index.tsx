@@ -2,13 +2,15 @@
 
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import type { ChatHost, ChatPage, ChatState } from "../shared/host.ts";
-import { Composer, focusComposer } from "./composer.tsx";
+import type { ChatActions, ChatHost, ChatPage, ChatState } from "../shared/host.ts";
+import { PAPER_PROMPTS } from "../shared/quick-prompts.ts";
+import { Composer, focusComposer, thenFocus } from "./composer.tsx";
 import { Header } from "./header.tsx";
 import { HostContext } from "./host-context.ts";
 import { Icon } from "./icons.tsx";
 import { handleCopy } from "./markdown.tsx";
 import { ErrorCard, Messages } from "./messages.tsx";
+import { NoteProgress, NoteSheet } from "./note-sheet.tsx";
 
 /** Follows the plugin's state, at most once per frame. */
 function useChatState(host: ChatHost): ChatState {
@@ -31,27 +33,33 @@ function useChatState(host: ChatHost): ChatState {
   return state;
 }
 
-function App({ host }: { host: ChatHost }) {
+function App({ host, onClose }: { host: ChatHost; onClose?: () => void }) {
   const state = useChatState(host);
   const { actions } = host;
-  const { pageLabels, conversation, problem, working } = state;
-  const context = useMemo(() => ({ actions, pageLabels }), [actions, pageLabels]);
+  const { attachmentKey, pageLabels, conversation, problem, working, noteTask } = state;
+  const context = useMemo(() => ({ actions, attachmentKey, pageLabels }), [actions, attachmentKey, pageLabels]);
+  const [choosing, setChoosing] = useState(false);
+  // A selection from the document, or a click on a mark in it, brings the chat back.
+  useEffect(() => setChoosing(false), [state.draft.attachments, state.target]);
+
+  if (choosing) return <NoteSheet state={state} actions={actions} onClose={() => setChoosing(false)} />;
   return (
     <HostContext.Provider value={context}>
-      <Header state={state} actions={actions} />
+      <Header state={state} actions={actions} onSaveAsNote={() => setChoosing(true)} onClose={onClose} />
       {conversation?.messages.length ? (
-        <Messages key={conversation.id} messages={conversation.messages} />
+        <Messages key={conversation.id} conversation={conversation} target={state.target} />
       ) : (
-        <Introduction />
+        <Introduction actions={actions} hasDraft={state.draft.attachments.length > 0} />
       )}
       {working && <p class="activity working">{working}</p>}
+      {noteTask && <NoteProgress task={noteTask} onDismiss={actions.dismissNoteTask} />}
       {problem && <ErrorCard error={problem} onDismiss={actions.dismissProblem} />}
       <Composer state={state} actions={actions} />
     </HostContext.Provider>
   );
 }
 
-function Introduction() {
+function Introduction({ actions, hasDraft }: { actions: ChatActions; hasDraft: boolean }) {
   return (
     <div class="introduction">
       <p>
@@ -60,6 +68,16 @@ function Introduction() {
       <p>
         For figures, formulas and tables, capture a region with <Icon name="region" size={14} />.
       </p>
+      {/* With a selection, the composer offers questions about that. */}
+      {!hasDraft && (
+        <div class="quick-prompts">
+          {PAPER_PROMPTS.map(({ label, prompt }) => (
+            <button key={label} type="button" class="chip" title={prompt} onClick={thenFocus(() => actions.send(prompt))}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -67,7 +85,11 @@ function Introduction() {
 const root = () => document.getElementById("root")!;
 
 const page: ChatPage = {
-  mount: (host) => render(<App host={host} />, root()),
+  mount: (host, onClose) => {
+    // Start afresh, so that nothing of the chat before stays open.
+    render(null, root());
+    render(<App host={host} onClose={onClose} />, root());
+  },
   focusComposer,
 };
 

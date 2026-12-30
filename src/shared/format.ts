@@ -1,4 +1,4 @@
-// Small text formatters for the chat page.
+// Small text formatters.
 
 /** "claude-opus-5-6" becomes "Opus 5.6". Unknown names stay as they are. */
 export function modelName(id: string): string {

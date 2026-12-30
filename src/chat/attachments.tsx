@@ -65,16 +65,22 @@ function AttachmentCard({ attachment, onRemove }: { attachment: Attachment } & P
   );
 }
 
-function Picture({ attachment }: { attachment: ImageAttachment }) {
+/** The address of an image. Undefined while it loads, and "" if it is missing. */
+export function useImage(id: string): string | undefined {
   const { actions } = useContext(HostContext);
   const [source, setSource] = useState<string>();
   useEffect(() => {
     let current = true;
-    void actions.loadImage(attachment.id).then((url) => current && setSource(url));
+    void actions.loadImage(id).then((url) => current && setSource(url));
     return () => {
       current = false;
     };
-  }, [attachment.id]);
+  }, [id]);
+  return source;
+}
+
+function Picture({ attachment }: { attachment: ImageAttachment }) {
+  const source = useImage(attachment.id);
   if (source === "") return <span class="caption">The image is missing</span>;
   const { width, height } = attachment;
   // The size is known in advance, so the layout does not jump when it loads.

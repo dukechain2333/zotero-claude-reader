@@ -126,6 +126,67 @@
     </groupbox>
 
     <groupbox>
+      <label><html:h2>Notes and Sync</html:h2></label>
+      <checkbox label="Keep conversations as Zotero notes" preference="extensions.claude-reader.notes" native="true" />
+      <html:p class="claude-reader-indented">
+        Zotero syncs the notes, so you find your conversations on your other computers too, and in Zotero's apps. They
+        also stay when Claude Code deletes its own copy, which it does after 30 days.
+      </html:p>
+      <checkbox
+        label="Let Claude read your notes and add new ones"
+        preference="extensions.claude-reader.libraryTools"
+        native="true"
+      />
+      <html:p class="claude-reader-indented">
+        Claude can look up your highlights, notes and other conversations about the paper you ask about, and add notes
+        and pictures to it. It cannot change or delete what is there.
+      </html:p>
+      <checkbox
+        label="Add notes and pictures to group libraries too"
+        preference="extensions.claude-reader.notes.groups"
+        native="true"
+      />
+      <html:p class="claude-reader-indented">
+        All members of the group can see them. Without this, conversations about papers in group libraries stay on this
+        computer.
+      </html:p>
+    </groupbox>
+
+    <groupbox>
+      <label><html:h2>In the Document</html:h2></label>
+      <hbox align="center">
+        <label value="Mark places you have asked about with:" control="claude-reader-marks" />
+        <menulist id="claude-reader-marks" preference="extensions.claude-reader.marks" native="true">
+          <menupopup>
+            <menuitem value="highlight" label="A highlight" />
+            <menuitem value="box" label="A box" />
+            <menuitem value="none" label="Nothing" />
+          </menupopup>
+        </menulist>
+      </hbox>
+      <hbox align="center">
+        <label value="Translate into:" control="claude-reader-translation-language" />
+        <html:input
+          id="claude-reader-translation-language"
+          type="text"
+          preference="extensions.claude-reader.translation.language"
+        />
+        <label value="Model:" control="claude-reader-translation-model" />
+        <html:input
+          id="claude-reader-translation-model"
+          type="text"
+          placeholder="sonnet"
+          title="fable, opus, sonnet, haiku or a full model name"
+          preference="extensions.claude-reader.translation.model"
+        />
+      </hbox>
+      <html:p>
+        To translate something, select it and click Translate. Text that is already in this language is translated into
+        English. Translations are not kept.
+      </html:p>
+    </groupbox>
+
+    <groupbox>
       <label><html:h2>Instructions</html:h2></label>
       <label value="What Claude should always keep in mind:" control="claude-reader-instructions" />
       <html:textarea

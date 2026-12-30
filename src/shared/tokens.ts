@@ -32,6 +32,14 @@ const BLOCK_MATH = [
   /^ {0,3}(\\begin\{([a-z]+\*?)\}[\s\S]+?\\end\{\2\})[ \t]*(?:\n+|$)/,
 ];
 
+/** Letters of languages that are written without spaces between words, and their punctuation. */
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF00-\uFFEF]/u;
+/** Emphasis with code, math and escaped characters in it. Three asterisks are left to the library. */
+const EMPHASIS = [
+  /^\*\*(?![\s*])((?:`[^`\n]+`|\$[^$\n]+\$|\\[\s\S]|[^\\*]|\*(?!\*))+?)(?<![\s*])\*\*(?!\*)/,
+  /^\*(?![\s*])((?:`[^`\n]+`|\$[^$\n]+\$|\\[\s\S]|[^\\*])+?)(?<!\s)\*(?!\*)/,
+];
+
 const PAGE = String.raw`\d+(?:\s*[-–]\s*\d+)?`;
 const PAGES = new RegExp(String.raw`^\[(pp?\.\s*${PAGE}(?:\s*(?:,|;|and)\s*(?:pp?\.\s*)?${PAGE})*)\](?!\()`);
 
@@ -41,7 +49,8 @@ const marked = new Marked({
     {
       name: "blockMath",
       level: "block",
-      start: (source) => /(?:^|\n) {0,3}(?:\$\$|\\\[|\\begin\{)/.exec(source)?.index,
+      // The library asks for text without its first character, which can be part of an escape.
+      start: (source) => /\n {0,3}(?:\$\$|\\\[|\\begin\{)/.exec(source)?.index,
       tokenizer(source): MathToken | undefined {
         for (const pattern of BLOCK_MATH) {
           const match = pattern.exec(source);
@@ -58,6 +67,22 @@ const marked = new Marked({
         for (const { pattern, display } of INLINE_MATH) {
           const match = pattern.exec(source);
           if (match) return { type: "math", raw: match[0], tex: match[1]!.trim(), display };
+        }
+        return undefined;
+      },
+    },
+    {
+      // Markdown wants a space or punctuation around emphasis such as **“this”**,
+      // which Chinese and Japanese text does not have.
+      name: "cjkEmphasis",
+      level: "inline",
+      start: (source) => /\*/.exec(source)?.index,
+      tokenizer(source): Token | undefined {
+        for (const [index, pattern] of EMPHASIS.entries()) {
+          const match = pattern.exec(source);
+          if (!match || !CJK.test(match[1]! + source.charAt(match[0].length))) continue;
+          const text = match[1]!;
+          return { type: index ? "em" : "strong", raw: match[0], text, tokens: this.lexer.inlineTokens(text) };
         }
         return undefined;
       },

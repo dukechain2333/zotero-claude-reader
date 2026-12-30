@@ -1,13 +1,15 @@
 // Lets the user drag a rectangle over any part of the document.
 
 import type { SourceLocation } from "../../shared/types.ts";
+import type { RenderedImage } from "../images.ts";
 import {
+  fileView,
   frameRect,
   getViews,
   pageLabelOf,
   pdfApplication,
+  positionInRect,
   type Rect,
-  type RenderedImage,
   renderPageRegions,
   renderScreenRegion,
   scrollerOf,
@@ -43,10 +45,14 @@ export async function captureRegion(reader: any, attachmentKey: string): Promise
   const { view, rect } = selection;
 
   if (!pdfApplication(view)) {
-    return { image: await renderScreenRegion(reader, view, rect), source: { attachmentKey } };
+    const position = positionInRect(view, rect);
+    return {
+      image: await renderScreenRegion(reader, view, rect),
+      source: { attachmentKey, ...(position ? { position } : {}) },
+    };
   }
   const regions = toPageRegions(view, rect);
-  const first = regions[0];
+  const [first, second] = regions;
   if (!first) return null;
   return {
     image: await renderPageRegions(view, regions),
@@ -54,14 +60,18 @@ export async function captureRegion(reader: any, attachmentKey: string): Promise
       attachmentKey,
       pageIndex: first.pageIndex,
       pageLabel: pageLabelOf(reader, first.pageIndex),
-      position: { pageIndex: first.pageIndex, rects: [first.rect] },
+      position: {
+        pageIndex: first.pageIndex,
+        rects: [first.rect],
+        ...(second?.pageIndex === first.pageIndex + 1 ? { nextPageRects: [second.rect] } : {}),
+      },
     },
   };
 }
 
 /** Renders a whole page of the PDF. */
 export async function capturePage(reader: any, pageIndex: number, attachmentKey: string): Promise<Capture> {
-  const view = getViews(reader)[0];
+  const view = fileView(reader);
   return {
     image: await renderPageRegions(view, [await wholePage(view, pageIndex)]),
     source: { attachmentKey, pageIndex, pageLabel: pageLabelOf(reader, pageIndex) },

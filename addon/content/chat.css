@@ -6,6 +6,7 @@
   --line: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 15%));
   --hover: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 8%));
   --pressed: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 14%));
+  --card: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 9%));
   --field: light-dark(#fff, #1e1e1e);
   --menu: light-dark(#fff, #2c2c2c);
   --link: light-dark(#2e5fd0, #8fb0ff);
@@ -35,6 +36,7 @@ body {
   height: 100%;
   color: var(--text);
   line-height: 1.45;
+  container-type: inline-size;
 }
 
 p {
@@ -121,6 +123,19 @@ button:disabled {
   text-decoration: underline;
 }
 
+/* A page number in an answer */
+.page-link {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--link);
+  font-size: 0.9em;
+}
+
+.page-link:hover {
+  background: var(--pressed);
+}
+
 /* Header */
 
 .header {
@@ -128,7 +143,9 @@ button:disabled {
   flex: none;
   gap: 2px;
   align-items: center;
-  padding: 0 0 4px;
+  /* As tall as the reader's toolbar next to it */
+  height: 41px;
+  padding: 0 7px 0 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -150,9 +167,15 @@ button:disabled {
 
 .location-button {
   flex: none;
-  max-width: 42%;
+  max-width: 36%;
   margin-inline-start: auto;
   color: var(--text-secondary);
+}
+
+@container (width < 330px) {
+  .folder-name {
+    display: none;
+  }
 }
 
 /* Menus */
@@ -239,12 +262,11 @@ button:disabled {
 }
 
 .exchange {
-  /* The scroll bar covers the right edge. */
-  padding: 10px 10px 14px 2px;
+  padding: 14px 14px 18px;
 }
 
 /* Leaves room to scroll the newest question to the top. */
-.exchange:last-child {
+.exchange.asked:last-child {
   min-height: 100%;
 }
 
@@ -267,10 +289,14 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--hover);
+  width: fit-content;
+  max-width: 92%;
+  margin: 0 0 14px auto;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  /* Lights up after a click on its mark in the document */
+  outline: 2px solid transparent;
 }
 
 .question-text {
@@ -314,6 +340,78 @@ button:disabled {
   align-items: center;
 }
 
+.tools > .tool + .tool {
+  margin-top: 3px;
+}
+
+details.tools > .tool:not(summary) {
+  padding-inline-start: 18px;
+}
+
+.tools > summary {
+  width: fit-content;
+  list-style: none;
+}
+
+.tools > summary:hover {
+  color: var(--text);
+}
+
+.tools:not([open]) > summary .icon {
+  transform: rotate(-90deg);
+}
+
+/* A note or picture that Claude has saved */
+.saved {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+
+.saved:hover {
+  border-color: var(--text-secondary);
+}
+
+.saved.note {
+  padding: 8px 12px;
+}
+
+.saved.note .icon {
+  color: var(--clay);
+}
+
+.saved.image {
+  flex-direction: column;
+  gap: 0;
+  align-items: stretch;
+}
+
+.saved img {
+  width: 100%;
+  max-height: 320px;
+  border-bottom: 1px solid var(--line);
+  background: white;
+  object-fit: contain;
+}
+
+.saved-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.saved.image .saved-text {
+  padding: 6px 12px 8px;
+}
+
+.saved-title {
+  font-weight: 600;
+}
+
 .activity::before {
   display: inline-block;
   width: 7px;
@@ -326,7 +424,7 @@ button:disabled {
 }
 
 .working {
-  padding: 6px 2px;
+  padding: 6px 14px;
 }
 
 @keyframes pulse {
@@ -354,6 +452,117 @@ button:disabled {
 
 .introduction .icon {
   vertical-align: -2px;
+}
+
+.introduction .quick-prompts {
+  justify-content: center;
+  margin-top: 8px;
+  color: var(--text);
+}
+
+/* Save as note */
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.sheet-title {
+  flex: 1;
+  padding-inline-start: 6px;
+}
+
+.sheet-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 14px;
+}
+
+.choices-head {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.choices {
+  flex: 0 1 auto;
+  min-height: 60px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+
+.choice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+.choice:hover {
+  background: var(--hover);
+}
+
+.choice input {
+  flex: none;
+  margin: 0;
+}
+
+.wish {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.wish textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+
+.wish textarea:focus {
+  border-color: var(--text-secondary);
+}
+
+.sheet-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.button.primary {
+  border-color: transparent;
+  background: var(--clay);
+  color: white;
+}
+
+.note-task {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+}
+
+.note-task > .activity,
+.note-task > .saved {
+  flex: 1;
+  min-width: 0;
+}
+
+.note-task > .activity {
+  padding-inline-start: 4px;
 }
 
 /* Selections */
@@ -441,11 +650,12 @@ button:disabled {
   flex: none;
   flex-direction: column;
   gap: 6px;
-  margin: 4px 1px 6px;
-  padding: 8px;
+  margin: 4px 10px 10px;
+  padding: 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--field);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 7%);
 }
 
 .composer:focus-within {
@@ -527,6 +737,10 @@ textarea::placeholder {
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--danger-background);
+}
+
+#root > .error {
+  margin: 4px 10px;
 }
 
 .error .icon {

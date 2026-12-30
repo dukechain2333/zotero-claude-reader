@@ -5,12 +5,25 @@
 //     images/<id>.png          captured regions and pages
 //     text/<attachment>.txt    the only folder Claude can read from here
 //
-// The plugin keeps its own copy because Claude Code deletes old sessions.
+// The plugin keeps its own copy because Claude Code deletes old sessions. The
+// notes in notes/sync.ts are for the user's other devices.
 
 import type { Conversation, PaperRef } from "../../shared/types.ts";
 import { dataDir, logError, newId, readJSON, writeJSON } from "../env.ts";
+import { readNoteImage } from "../notes/library.ts";
 
 const cache = new Map<string, Promise<Map<string, Conversation>>>();
+const listeners = new Set<(paper: PaperRef) => void>();
+
+/** Calls the listener whenever something about the conversations of a paper has changed. */
+export function onConversationsChange(listener: (paper: PaperRef) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function notifyChange(paper: PaperRef): void {
+  for (const listener of listeners) listener(paper);
+}
 
 export function paperId(paper: PaperRef): string {
   return `${paper.libraryID}-${paper.key}`;
@@ -73,30 +86,70 @@ function afterRestart(conversation: Conversation): Conversation {
   };
 }
 
-/** All conversations about a paper, newest first. */
-export async function listConversations(paper: PaperRef): Promise<Conversation[]> {
+/** The conversations about a paper that are on this computer, by id. */
+export function loadConversations(paper: PaperRef): Promise<Map<string, Conversation>> {
   const id = paperId(paper);
-  if (!cache.has(id)) cache.set(id, load(paper));
-  const conversations = await cache.get(id)!;
-  return [...conversations.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  let conversations = cache.get(id);
+  if (!conversations) {
+    conversations = load(paper);
+    cache.set(id, conversations);
+  }
+  return conversations;
 }
 
 export async function saveConversation(conversation: Conversation): Promise<void> {
-  await listConversations(conversation.paper);
-  (await cache.get(paperId(conversation.paper))!).set(conversation.id, conversation);
+  (await loadConversations(conversation.paper)).set(conversation.id, conversation);
   await writeJSON(conversationPath(conversation), conversation);
+}
+
+/** Takes over the conversations from when the paper had another key. */
+export async function adoptConversations(paper: PaperRef, formerKey: string): Promise<void> {
+  const former = { ...paper, key: formerKey };
+  if (formerKey === paper.key || !(await IOUtils.exists(dataDir("papers", paperId(former))))) return;
+  const [found, conversations] = await Promise.all([loadConversations(former), loadConversations(paper)]);
+  const images = dataDir("papers", paperId(paper), "images");
+  await IOUtils.makeDirectory(images, { ignoreExisting: true, createAncestors: true });
+  for (const path of await listFiles(dataDir("papers", paperId(former), "images"), ".png")) {
+    await IOUtils.move(path, PathUtils.join(images, PathUtils.filename(path)));
+  }
+  for (const conversation of found.values()) {
+    if (conversations.has(conversation.id)) continue;
+    const formerPath = conversationPath(conversation);
+    conversation.paper = paper;
+    await saveConversation(conversation);
+    await IOUtils.remove(formerPath);
+  }
+  found.clear();
+}
+
+/** The papers whose conversations have changed since a point in time. */
+export async function papersChangedSince(time: number): Promise<PaperRef[]> {
+  const papers: PaperRef[] = [];
+  const root = dataDir("papers");
+  const folders: string[] = (await IOUtils.exists(root)) ? await IOUtils.getChildren(root) : [];
+  for (const folder of folders) {
+    for (const path of await listFiles(PathUtils.join(folder, "conversations"), ".json")) {
+      if ((await IOUtils.stat(path)).lastModified < time) continue;
+      const conversation = await readJSON<Conversation>(path);
+      if (!conversation) continue;
+      papers.push(conversation.paper);
+      break;
+    }
+  }
+  return papers;
 }
 
 /** Deletes the plugin's copy. The session in Claude Code is left alone. */
 export async function deleteConversation(conversation: Conversation): Promise<void> {
-  (await cache.get(paperId(conversation.paper)))?.delete(conversation.id);
+  (await loadConversations(conversation.paper)).delete(conversation.id);
   await IOUtils.remove(conversationPath(conversation), { ignoreAbsent: true });
   for (const id of imagesOf(conversation)) await deleteImage(conversation.paper, id);
+  notifyChange(conversation.paper);
 }
 
 export async function saveImage(paper: PaperRef, data: Uint8Array): Promise<string> {
   // Loading removes unused images. Let it finish, or it might remove this one.
-  await listConversations(paper);
+  await loadConversations(paper);
   const id = newId();
   const path = imagePath(paper, id);
   await IOUtils.makeDirectory(PathUtils.parent(path), { ignoreExisting: true, createAncestors: true });
@@ -104,7 +157,11 @@ export async function saveImage(paper: PaperRef, data: Uint8Array): Promise<stri
   return id;
 }
 
+/** Ids of images that are only in a note. They came from another device. */
+const NOTE_IMAGE = /^[0-9A-Z]{8}$/;
+
 export async function loadImage(paper: PaperRef, imageId: string): Promise<Uint8Array | null> {
+  if (NOTE_IMAGE.test(imageId)) return readNoteImage(paper.libraryID, imageId);
   try {
     return await IOUtils.read(imagePath(paper, imageId));
   } catch (error) {

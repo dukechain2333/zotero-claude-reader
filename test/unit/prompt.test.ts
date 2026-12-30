@@ -3,12 +3,22 @@ import { test } from "node:test";
 import {
   buildContent,
   buildReplay,
+  buildSummary,
   buildSystemPrompt,
   type DocumentText,
   makeTitle,
   selectContext,
+  splitTitle,
+  summaryImages,
 } from "../../src/plugin/conversations/prompt.ts";
-import type { AssistantMessage, ImageAttachment, TextAttachment, UserMessage } from "../../src/shared/types.ts";
+import type {
+  AssistantMessage,
+  Conversation,
+  ImageAttachment,
+  Message,
+  TextAttachment,
+  UserMessage,
+} from "../../src/shared/types.ts";
 
 const paged = (count: number, page = "text"): DocumentText => ({
   attachmentKey: "PDF",
@@ -108,8 +118,9 @@ test("a question is sent as paper, selections, images and question", () => {
       image(),
       image({ id: "gone" }),
     ],
-    images: new Map([["i", "AAAA"]]),
+    images: new Map([["i", { type: "image/png", base64: "AAAA" }]]),
     question: "What is this?",
+    replay: [],
   });
   assert.deepEqual(blocks, [
     { type: "document", title: "A Paper", source: { type: "text", media_type: "text/plain", data: "Whole text" } },
@@ -121,25 +132,91 @@ test("a question is sent as paper, selections, images and question", () => {
 });
 
 test("a selection without a question asks for an explanation", () => {
-  const blocks = buildContent({ documents: [], attachments: [selection(0)], images: new Map(), question: " " });
+  const blocks = buildContent({
+    documents: [],
+    attachments: [selection(0)],
+    images: new Map(),
+    question: " ",
+    replay: [],
+  });
   assert.deepEqual(blocks.at(-1), { type: "text", text: "Explain this." });
 });
 
-test("a lost session is repeated as text", () => {
-  const replay = buildReplay([user("First?", [selection(0), image()]), answer("Yes."), user("Second?"), answer("No.")])!;
+test("a lost session is repeated with its last images", () => {
+  const messages = [user("First?", [selection(0), image({ id: "old" }), image()]), answer("Yes."), user("Second?"), answer("No.")];
+  const [text, ...rest] = buildReplay(messages, new Map([["i", { type: "image/jpeg", base64: "AAAA" }]]));
+  const replay = text!["text"] as string;
   const order = ["First?", "Yes.", "Second?", "No."].map((part) => replay.indexOf(part));
   assert.deepEqual(order, order.toSorted((a, b) => a - b));
   assert.match(replay, /> Selected words\./);
-  assert.match(replay, /\[Captured region, p\. 3, no longer attached\]/);
-  assert.equal(buildReplay([]), undefined);
+  assert.match(replay, /\[Captured region \(p\. 3\), no longer attached\]\n\[Captured region \(p\. 3\), repeated below\]/);
+  assert.deepEqual(rest.slice(-2), [
+    { type: "text", text: "Captured region (p. 3):" },
+    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+  ]);
+  assert.deepEqual(buildReplay([], new Map()), []);
 });
 
 test("a very long conversation keeps its newest messages", () => {
   const long = "x".repeat(25_000);
-  const replay = buildReplay([user("oldest"), answer(long), user("middle"), answer(long), user("newest"), answer(long)])!;
+  const messages = [user("oldest"), answer(long), user("middle"), answer(long), user("newest"), answer(long)];
+  const replay = buildReplay(messages, new Map())[0]!["text"] as string;
   assert.ok(!replay.includes("oldest"));
   assert.ok(replay.includes("newest"));
   assert.ok(replay.length < 61_000);
+});
+
+test("what Claude has saved is repeated by its title", () => {
+  const saved: AssistantMessage = {
+    ...answer("Done."),
+    blocks: [
+      { type: "text", text: "Here:" },
+      { type: "tool", id: "1", name: "x", detail: "", state: "done", item: { key: "K", kind: "note", title: "Risk" } },
+    ],
+  };
+  const [block] = buildReplay([user("Save it"), saved], new Map());
+  assert.match(String(block!["text"]), /You:\nHere:\n\n\[You saved a note under the paper: “Risk”\]/);
+});
+
+const conversation = (title: string, messages: Message[]) => ({ title, messages }) as Conversation;
+
+test("a note is made from all conversations, with the names of their images", () => {
+  const conversations = [
+    conversation("Old", [user("What is this?", [image({ id: "a" })]), answer("A bound.")]),
+    conversation("New", [user("And this?", [image({ id: "b" }), image({ id: "gone" })]), answer("A proof.")]),
+  ];
+  const names = summaryImages(conversations);
+  assert.deepEqual([...names].map(([name, { id }]) => [name, id]), [["image-1", "a"], ["image-2", "b"], ["image-3", "gone"]]);
+  const data = { type: "image/png", base64: "AAAA" };
+  const images = new Map([["a", data], ["b", data]]);
+  const { content, isComplete } = buildSummary({ details: "Title: P", conversations, names, images, wish: " Short. " });
+  assert.equal(isComplete, true);
+  const texts = content.map((block) => block["text"]);
+  assert.match(
+    String(texts[1]),
+    /^<conversation title="Old">\nUser:\n\[Captured region \(p\. 3\), image-1\]\nWhat is this\?\n\nYou:\nA bound\.\n<\/conversation>\n\n<conversation title="New">/,
+  );
+  assert.deepEqual(texts.slice(2), [
+    "image-1", "Captured region (p. 3):", undefined,
+    "image-2", "Captured region (p. 3):", undefined,
+    "Write the note.\n\nThe reader's wish: Short.",
+  ]);
+});
+
+test("a note about too much leaves out what is oldest", () => {
+  const long = (letter: string) => [user(letter), answer(letter.repeat(90_000))];
+  const conversations = ["a", "b", "c"].map((letter) => conversation(letter.toUpperCase(), long(letter)));
+  const { content, isComplete } = buildSummary({ details: "", conversations, names: new Map(), images: new Map(), wish: "" });
+  assert.equal(isComplete, false);
+  const text = String(content[1]!["text"]);
+  assert.ok(!text.includes("aaaa") && text.includes("bbbb") && text.includes("cccc"));
+  assert.equal(content.at(-1)!["text"], "Write the note.");
+});
+
+test("the title is taken out of a note", () => {
+  assert.deepEqual(splitTitle("\n# James–Stein #1\n\n## Idea\n# Not a title"), { title: "James–Stein #1", body: "## Idea\n# Not a title" });
+  assert.deepEqual(splitTitle("Just text"), { title: "", body: "Just text" });
+  assert.deepEqual(splitTitle(""), { title: "", body: "" });
 });
 
 test("titles come from the question, or from the selection behind a preset", () => {
@@ -153,9 +230,11 @@ test("titles come from the question, or from the selection behind a preset", () 
 });
 
 test("the user's instructions end the system prompt", () => {
-  const settings = { quickPrompts: [{ label: "A", prompt: "Do A." }], interfaceLanguage: "German" };
+  const settings = { quickPrompts: [{ label: "A", prompt: "Do A." }], interfaceLanguage: "German", tools: [] };
   const prompt = buildSystemPrompt({ ...settings, instructions: " Use short sentences. " });
   assert.ok(prompt.endsWith("# The user's own instructions\nUse short sentences."));
   assert.match(prompt, /or in German if there are none\.\n- Do A\./);
   assert.ok(!buildSystemPrompt({ ...settings, instructions: "" }).includes("own instructions"));
+  assert.ok(!prompt.includes("The user's library"));
+  assert.match(buildSystemPrompt({ ...settings, instructions: "", tools: ["save_note"] }), /# The user's library\n- save_note adds/);
 });

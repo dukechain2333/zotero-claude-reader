@@ -6,6 +6,16 @@ export const DEFAULT_QUICK_PROMPTS = [
   "Why it matters | What role does this play in the paper's argument?",
 ].join("\n");
 
+/** Questions to start with, when nothing is selected. */
+export const PAPER_PROMPTS: QuickPrompt[] = [
+  { label: "Summary", prompt: "Summarize this paper: the question, the approach, the main results and the limits." },
+  { label: "What is new", prompt: "What does this paper contribute that was not known before, and how does it show that?" },
+  {
+    label: "Reading plan",
+    prompt: "How should I read this paper? Say which parts matter most, what I can skip, and what I need to know first.",
+  },
+];
+
 /** Parses one "Label | Prompt" per line. A line without "|" is used as both. */
 export function parseQuickPrompts(text: string): QuickPrompt[] {
   return (text.trim() || DEFAULT_QUICK_PROMPTS)

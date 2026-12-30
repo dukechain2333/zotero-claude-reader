@@ -6,7 +6,7 @@
 import { build } from "esbuild";
 import { watch } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zip } from "./zip.mjs";
 
@@ -18,7 +18,7 @@ const bundled = ["katex", "marked", "preact"];
 
 async function buildAddon() {
   await rm(out, { recursive: true, force: true });
-  await cp(join(root, "addon"), out, { recursive: true });
+  await cp(join(root, "addon"), out, { recursive: true, filter: (path) => basename(path) !== ".DS_Store" });
 
   const manifestPath = join(out, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));

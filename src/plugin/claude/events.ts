@@ -1,6 +1,7 @@
 // Turns Claude Code's stream-json output into the state of one answer.
 
 import type { Block, Credential, ErrorKind, TurnError, UsageWindow } from "../../shared/types.ts";
+import { toolId } from "../../shared/tool-names.ts";
 
 /** Loosely typed on purpose: unknown events and fields must never break a turn. */
 type Json = any;
@@ -112,6 +113,10 @@ export class TurnReducer {
       case "content_block_start":
         if (event.content_block?.type === "thinking") return this.setActivity("Thinking…");
         if (event.content_block?.type === "text") return this.setActivity("Writing…");
+        // Claude writes the whole note or picture before it uses the tool.
+        if (event.content_block?.type === "tool_use") {
+          return this.setActivity(TOOL_ACTIVITIES[event.content_block.name] ?? "Looking it up…");
+        }
         return false;
       case "content_block_delta":
         if (event.delta?.type !== "text_delta") return false;
@@ -144,7 +149,6 @@ export class TurnReducer {
           { type: "tool", id: block.id, name: block.name, detail: describeTool(block), state: "running" },
         ];
         this.hasOutput = true;
-        this.setActivity("Reading…");
       }
     }
     return true;
@@ -220,6 +224,11 @@ function describeFailure(
   return { kind: ERROR_KINDS[code ?? ""] ?? "unknown", message: text };
 }
 
+const TOOL_ACTIVITIES: Record<string, string> = {
+  [toolId("save_note")]: "Writing a note…",
+  [toolId("save_picture")]: "Drawing a picture…",
+};
+
 /** A short description of a tool call, such as the file that Claude reads. */
 function describeTool(block: Json): string {
   const input = block.input ?? {};
@@ -234,6 +243,9 @@ function describeTool(block: Json): string {
       return String(input.query ?? "");
     case "WebFetch":
       return String(input.url ?? "");
+    case toolId("save_note"):
+    case toolId("save_picture"):
+      return String(input.title ?? "");
     default:
       return "";
   }

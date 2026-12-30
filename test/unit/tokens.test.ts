@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Token } from "marked";
-import { type MathToken, type PagesToken, tokenize } from "../../src/chat/tokens.ts";
+import { type MathToken, type PagesToken, tokenize } from "../../src/shared/tokens.ts";
 
 /** All tokens of one type, at any depth. */
 function find<T>(markdown: string, type: string): T[] {
@@ -36,6 +36,7 @@ test("prices, code and separate paragraphs are not math", () => {
   assert.deepEqual(math("Use `$HOME` or `$PATH`."), []);
   assert.deepEqual(math("```sh\necho $a $b\n```"), []);
   assert.deepEqual(math("One $a\n\nand b$ two."), []);
+  assert.deepEqual(math("\\\\[ x \\\\] and \\\\(y\\\\)"), []);
 });
 
 test("underscores and asterisks in math are not emphasis", () => {
@@ -49,6 +50,18 @@ test("underscores and asterisks in math are not emphasis", () => {
 test("math that is still being streamed stays text", () => {
   assert.deepEqual(math("Then $$\\frac{a}{"), []);
   assert.deepEqual(math("Then $x"), []);
+});
+
+test("emphasis next to Chinese text without spaces", () => {
+  const strong = (markdown: string) => find<{ text: string }>(markdown, "strong").map(({ text }) => text);
+  assert.deepEqual(strong("**核心：**内容"), ["核心："]);
+  assert.deepEqual(strong("前文**“强调”的**后文"), ["“强调”的"]);
+  assert.deepEqual(strong("**第一步 $a*b$。**然后**再**做"), ["第一步 $a*b$。", "再"]);
+  assert.deepEqual(strong("使用**$x^2$**表示"), ["$x^2$"]);
+  assert.equal(find("他说*“好”*然后", "em").length, 1);
+  assert.equal(find("**很*好*的：**内容", "em").length, 1);
+  assert.deepEqual(strong("In English: a**(b)**c, 2 ** 3 ** 4"), []);
+  assert.equal(find("二 * 三 * 四", "em").length, 0);
 });
 
 test("page references", () => {

@@ -3,6 +3,8 @@
 // Zotero that changes them has a small and known impact.
 
 import type { SourceLocation } from "../../shared/types.ts";
+import { MAX_EDGE, type RenderedImage } from "../images.ts";
+import type { Box } from "./marks.ts";
 
 /** A rectangle in the coordinates of the reader's own document. */
 export interface Rect {
@@ -18,25 +20,70 @@ export interface PageRegion {
   rect: [number, number, number, number];
 }
 
-export interface RenderedImage {
-  data: Uint8Array;
-  width: number;
-  height: number;
-}
-
 /** 216 dpi, sharp enough for small formulas. */
 const RENDER_SCALE = 3;
-/** Claude scales larger images down, so more pixels would only cost time. */
-const MAX_EDGE = 2000;
 /** Gap between page parts when a region spans several pages. */
 const PART_GAP = 12;
 
 const NO_LABELS: string[] = [];
 
-/** The open views, two when the reader is split. */
+/** Opens a file, or brings it to the front, and waits for its reader. */
+export async function openFile(itemID: number, location?: object): Promise<any> {
+  const isOpen = Zotero.Reader._readers.some((reader: any) => reader.itemID === itemID && !reader._isTabClosed);
+  const options = { openInWindow: Zotero.Prefs.get("openReaderInNewWindow") };
+  const opened = await Zotero.Reader.open(itemID, isOpen ? undefined : location, options);
+  if (opened) {
+    await opened._initPromise;
+    if (isOpen && location) {
+      // Zotero itself would scroll before the tab is on screen, which often has no effect.
+      await untilDrawn(opened._iframeWindow);
+      opened.navigate(location);
+    }
+    return opened;
+  }
+  // Zotero does not wait for a tab from the last session, which has no reader until the user selects it.
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const reader = Zotero.Reader._readers.find((candidate: any) => candidate.itemID === itemID && !candidate._isTabClosed);
+    if (reader) {
+      await reader._initPromise;
+      return reader;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("Zotero did not open the file.");
+}
+
+function untilDrawn(window: any): Promise<void> {
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    // Nothing is drawn while another window covers this one.
+    setTimeout(resolve, 1000);
+  });
+}
+
+/** The views on screen, two when the reader is split. Reading Mode covers a view with another one. */
 export function getViews(reader: any): any[] {
   const internal = reader._internalReader;
-  return [internal?._primaryView, internal?._secondaryView].filter((view) => view?._iframeWindow);
+  return [
+    internal?._primarySDTView ?? internal?._primaryView,
+    internal?._secondarySDTView ?? internal?._secondaryView,
+  ].filter((view) => view?._iframeWindow);
+}
+
+/** Every view, including those behind Reading Mode. */
+export function allViews(reader: any): any[] {
+  const internal = reader._internalReader;
+  return [
+    internal?._primaryView,
+    internal?._secondaryView,
+    internal?._primarySDTView,
+    internal?._secondarySDTView,
+  ].filter(Boolean);
+}
+
+/** The view of the file itself, which knows its pages even in Reading Mode. */
+export function fileView(reader: any): any {
+  return reader._internalReader?._primaryView;
 }
 
 /** The view the user worked in last. */
@@ -61,13 +108,15 @@ export function scrollerOf(view: any): any {
 }
 
 export function currentPageIndex(reader: any): number | undefined {
-  const number = pdfApplication(activeView(reader))?.pdfViewer?.currentPageNumber;
+  // In Reading Mode, the view behind it follows along.
+  const application = pdfApplication(activeView(reader)) ?? pdfApplication(fileView(reader));
+  const number = application?.pdfViewer?.currentPageNumber;
   return typeof number === "number" ? number - 1 : undefined;
 }
 
 /** Page number as Zotero shows it, including what the user corrected by hand. */
 export function pageLabelOf(reader: any, pageIndex: number): string {
-  return String(activeView(reader)._getPageLabel(pageIndex, true));
+  return String(fileView(reader)._getPageLabel(pageIndex, true));
 }
 
 const labelCache = new WeakMap<object, string[]>();
@@ -75,7 +124,7 @@ const labelCache = new WeakMap<object, string[]>();
 /** Printed page labels by page index, or an empty list if they are just 1, 2, 3, … */
 export function pageLabels(reader: any): string[] {
   // Zotero replaces this list when it has finished reading the file.
-  const source = activeView(reader)?._pageLabels;
+  const source = fileView(reader)?._pageLabels;
   if (!source) return NO_LABELS;
   let labels = labelCache.get(source);
   if (!labels) {
@@ -216,24 +265,22 @@ function decodeDataURL(url: string): Uint8Array {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-/** Reads the size of a pasted image and converts it to PNG. */
-export async function toPng(window: any, data: ArrayBuffer): Promise<RenderedImage> {
-  const bitmap = await window.createImageBitmap(new window.Blob([data]));
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = new window.OffscreenCanvas(width, height);
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  return { data: new Uint8Array(await blob.arrayBuffer()), width, height };
-}
-
 export function clearSelection(reader: any): void {
   for (const view of getViews(reader)) {
     view.clearSelection();
     // A PDF view only draws the change when it is told to.
     view._render?.();
+  }
+}
+
+/** Lets the reader find a new place for the pop-up of the selection, after its size has changed. */
+export function placeSelectionPopup(reader: any): void {
+  for (const view of getViews(reader)) {
+    const popup = view._selectionPopup;
+    // The first name is the one of PDF views.
+    const set = view._onSetSelectionPopup ?? view._options?.onSetSelectionPopup;
+    // With the same annotation in it, the reader keeps what plugins have added to the pop-up.
+    if (popup && set) set(Object.assign(new view._iframeWindow.Object(), popup));
   }
 }
 
@@ -246,4 +293,156 @@ export function toPlain<T>(value: T): T {
 export function showSource(reader: any, source: SourceLocation): void {
   if (source.position) reader.navigate({ position: source.position });
   else if (source.pageIndex !== undefined) reader.navigate({ pageIndex: source.pageIndex });
+}
+
+// For the marks of conversations
+
+/** Lets the reader's own code call a function of the plugin. */
+function toReader(view: any, callback: (...args: any[]) => void): any {
+  return Components.utils.exportFunction(callback, view._iframeWindow);
+}
+
+/** Calls the listener when a view was added, such as the second half of a split reader. */
+export function onNewView(reader: any, listener: () => void): () => void {
+  const internal = reader._internalReader;
+  const observer = new reader._iframeWindow.MutationObserver(listener);
+  for (const container of [internal._primaryViewContainer, internal._secondaryViewContainer]) {
+    if (container) observer.observe(container, { childList: true });
+  }
+  return () => observer.disconnect();
+}
+
+/** Calls the listener when a page was rendered, or when a text was laid out again. */
+export function onLayout(view: any, listener: () => void): () => void {
+  const eventBus = pdfApplication(view)?.eventBus;
+  if (eventBus) {
+    const callback = toReader(view, listener);
+    eventBus.on("pagerendered", callback);
+    return () => eventBus.off("pagerendered", callback);
+  }
+  // Nothing outside of the view can tell when an EPUB turns a page or changes its font.
+  const original = view._handleViewUpdate;
+  view._handleViewUpdate = toReader(view, () => {
+    original.call(view);
+    listener();
+  });
+  return () => {
+    delete view._handleViewUpdate;
+  };
+}
+
+/** Calls the listener after a click that selected nothing and hit no link or annotation. */
+export function onTap(view: any, listener: (event: MouseEvent) => void): () => void {
+  // The reader looks for this callback, which only Zotero's mobile apps use.
+  const [owner, name] = pdfApplication(view) ? [view, "_onBackdropTap"] : [view._options, "onBackdropTap"];
+  if (!owner || owner[name]) return () => {};
+  owner[name] = toReader(view, listener);
+  return () => {
+    owner[name] = undefined;
+  };
+}
+
+/** True when a view shows light text on a dark page. */
+export function isDark(view: any): boolean {
+  return view._themeColorScheme === "dark";
+}
+
+const RENDERED = 3;
+
+/** The pages of a PDF that are rendered right now. */
+export function renderedPages(view: any): any[] {
+  return Array.from<any>(pdfApplication(view).pdfViewer._pages).filter((page) => page.renderingState === RENDERED);
+}
+
+/** Converts a rectangle in PDF units into one inside a page, in pixels at a zoom of 100%. */
+export function toPageBox(page: any, [x1, y1, x2, y2]: Box): Box {
+  const { transform, scale } = page.viewport;
+  const [a, b, c, d, e, f] = Array.from<number>(transform) as [number, number, number, number, number, number];
+  const xs = [a * x1 + c * y1 + e, a * x2 + c * y2 + e].map((x) => x / scale);
+  const ys = [b * x1 + d * y1 + f, b * x2 + d * y2 + f].map((y) => y / scale);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** Where the text at a position is in an EPUB or snapshot, relative to the reader's overlay. */
+export function boxesOf(view: any, position: unknown): Box[] {
+  const { document } = view._iframeWindow;
+  let range: any;
+  try {
+    // Null for a chapter that is not on screen.
+    range = view.toDisplayedRange(Components.utils.cloneInto(position, view._iframeWindow));
+  } catch {
+    // The file can have changed since.
+  }
+  if (!range) return [];
+  const overlay = document.getElementById("annotation-overlay").shadowRoot.getElementById("annotation-render-root");
+  const origin = overlay.getBoundingClientRect();
+  const boxes: Box[] = [];
+  const add = (part: any) => {
+    for (const { left, top, right, bottom } of Array.from<DOMRect>(part.getClientRects())) {
+      if (right <= left || bottom <= top) continue;
+      boxes.push([left - origin.left, top - origin.top, right - origin.left, bottom - origin.top]);
+    }
+  };
+  // One text node after the other, because the rectangles of nested elements overlap.
+  const walker = document.createTreeWalker(range.commonAncestorContainer, SHOW_TEXT);
+  let node = range.commonAncestorContainer.nodeType === TEXT_NODE ? walker.currentNode : walker.nextNode();
+  for (; node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) continue;
+    const part = document.createRange();
+    part.selectNodeContents(node);
+    if (node === range.startContainer) part.setStart(node, range.startOffset);
+    if (node === range.endContainer) part.setEnd(node, range.endOffset);
+    add(part);
+  }
+  // A figure has no text.
+  if (!boxes.length) add(range);
+  return boxes;
+}
+
+const SHOW_TEXT = 4;
+const TEXT_NODE = 3;
+const FIGURE = /^(img|svg|canvas|video|math)$/i;
+
+/** The position of the text and figures inside a rectangle of an EPUB or snapshot. */
+export function positionInRect(view: any, rect: Rect): unknown {
+  const { document } = view._iframeWindow;
+  const frame = frameRect(view);
+  const [left, right] = [rect.left - frame.left, rect.right - frame.left];
+  const [top, bottom] = [rect.top - frame.top, rect.bottom - frame.top];
+  const range = document.createRange();
+  let isEmpty = true;
+  const include = (node: any, offset: number) => {
+    if (isEmpty) {
+      range.setStart(node, offset);
+      range.collapse(true);
+      isEmpty = false;
+      return;
+    }
+    const side = range.comparePoint(node, offset);
+    if (side < 0) range.setStart(node, offset);
+    else if (side > 0) range.setEnd(node, offset);
+  };
+  // Try points all over the rectangle, because it can cover a part of a column only.
+  const STEPS = 8;
+  for (let i = 0; i <= STEPS; i++) {
+    for (let j = 0; j <= STEPS; j++) {
+      const x = left + 1 + ((right - left - 2) * i) / STEPS;
+      const y = top + 1 + ((bottom - top - 2) * j) / STEPS;
+      const figure = document.elementFromPoint(x, y)?.closest("svg, math, img, canvas, video");
+      if (figure && FIGURE.test(figure.localName)) {
+        const index = Array.from(figure.parentNode.childNodes).indexOf(figure);
+        include(figure.parentNode, index);
+        include(figure.parentNode, index + 1);
+        continue;
+      }
+      const caret = document.caretPositionFromPoint(x, y);
+      const at = caret?.getClientRect();
+      // Next to the text, the caret snaps to a place that can be far away.
+      if (!at || at.right < left || at.left > right || at.bottom < top || at.top > bottom) continue;
+      include(caret.offsetNode, caret.offset);
+    }
+  }
+  if (isEmpty || range.collapsed) return undefined;
+  const selector = view.toSelector(range);
+  return selector ? toPlain(selector) : undefined;
 }

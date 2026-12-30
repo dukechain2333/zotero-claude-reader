@@ -1,31 +1,41 @@
+import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { AssistantMessage, Block, ErrorKind, Message, TurnError, UserMessage } from "../shared/types.ts";
-import { Attachments } from "./attachments.tsx";
-import { dollars, modelName } from "./format.ts";
+import type { ChatState } from "../shared/host.ts";
+import type {
+  AssistantMessage,
+  Block,
+  Conversation,
+  ErrorKind,
+  SavedItem,
+  TurnError,
+  UserMessage,
+} from "../shared/types.ts";
+import { dollars, modelName } from "../shared/format.ts";
+import { answerText, currentBlocks, toExchanges } from "../shared/messages.ts";
+import { toolId } from "../shared/tool-names.ts";
+import { Attachments, useImage } from "./attachments.tsx";
 import { HostContext } from "./host-context.ts";
-import { Icon } from "./icons.tsx";
+import { Icon, type IconName } from "./icons.tsx";
 import { Markdown } from "./markdown.tsx";
 
-/** One question with its answer. */
-interface Exchange {
-  question: UserMessage;
-  answer?: AssistantMessage;
+/** Where the user was in each conversation, for when they come back to it. */
+const positions = new Map<string, { newest: string | undefined; top: number }>();
+/** Questions that the user has asked since the page was opened. */
+const asked = new Set<string>();
+/** The last question that the page scrolled to because the plugin asked for it. */
+let shownTarget: ChatState["target"] = null;
+
+interface MessagesProps {
+  conversation: Conversation;
+  target: ChatState["target"];
 }
 
-function toExchanges(messages: Message[]): Exchange[] {
-  const exchanges: Exchange[] = [];
-  for (const message of messages) {
-    const last = exchanges.at(-1);
-    if (message.role === "user") exchanges.push({ question: message });
-    else if (last) last.answer = message;
-  }
-  return exchanges;
-}
-
-export function Messages({ messages }: { messages: Message[] }) {
+export function Messages({ conversation: { id, messages }, target }: MessagesProps) {
   const exchanges = toExchanges(messages);
-  const newest = exchanges.at(-1)?.question.id;
+  const last = exchanges.at(-1);
+  const newest = last?.question.id;
+  if (last?.answer?.state === "running") asked.add(last.question.id);
   const scroller = useRef<HTMLDivElement>(null);
   const [moreBelow, setMoreBelow] = useState(false);
 
@@ -33,10 +43,23 @@ export function Messages({ messages }: { messages: Message[] }) {
   // stays where it is, because text that moves is hard to read.
   useLayoutEffect(() => {
     const list = scroller.current!;
-    const last = list.lastElementChild;
-    // Not scrollIntoView(), which also scrolls the item pane around this page.
-    if (last) list.scrollTop += last.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const before = positions.get(id);
+    if (before?.newest === newest) list.scrollTop = before!.top;
+    else scrollToTop(list, list.lastElementChild);
+    return () => positions.set(id, { newest, top: list.scrollTop });
   }, [newest]);
+
+  useLayoutEffect(() => {
+    const list = scroller.current!;
+    const element = target && list.querySelector(`[data-question="${target.messageId}"]`);
+    if (!element || target === shownTarget) return;
+    shownTarget = target;
+    scrollToTop(list, element);
+    element.firstElementChild?.animate([{ outlineColor: "var(--clay)" }, { outlineColor: "transparent" }], {
+      duration: 1600,
+      easing: "ease-in",
+    });
+  }, [target]);
 
   const measure = () => {
     const list = scroller.current;
@@ -55,9 +78,13 @@ export function Messages({ messages }: { messages: Message[] }) {
     <div class="messages-area">
       <div ref={scroller} class="messages" onScroll={measure}>
         {exchanges.map(({ question, answer }) => (
-          <section key={question.id} class="exchange">
+          <section key={question.id} class={asked.has(question.id) ? "exchange asked" : "exchange"} data-question={question.id}>
             <Question message={question} />
-            {answer && <Answer message={answer} isLast={question.id === newest} />}
+            {answer && (
+              <FileContext attachmentKey={answer.attachmentKey}>
+                <Answer message={answer} isLast={question.id === newest} />
+              </FileContext>
+            )}
           </section>
         ))}
       </div>
@@ -76,6 +103,10 @@ export function Messages({ messages }: { messages: Message[] }) {
   );
 }
 
+function scrollToTop(list: Element, element: Element | null): void {
+  if (element) list.scrollTop += element.getBoundingClientRect().top - list.getBoundingClientRect().top;
+}
+
 const Question = memo(({ message }: { message: UserMessage }) => (
   <div class="question">
     <Attachments attachments={message.attachments} />
@@ -83,19 +114,29 @@ const Question = memo(({ message }: { message: UserMessage }) => (
   </div>
 ));
 
+/** An answer can be about another file of the paper than the one that is open. */
+function FileContext({ attachmentKey, children }: { attachmentKey?: string; children: ComponentChildren }) {
+  const context = useContext(HostContext);
+  if (!attachmentKey || attachmentKey === context.attachmentKey) return <>{children}</>;
+  return <HostContext.Provider value={{ ...context, attachmentKey, pageLabels: [] }}>{children}</HostContext.Provider>;
+}
+
 const Answer = memo(({ message, isLast }: { message: AssistantMessage; isLast: boolean }) => {
   const { actions } = useContext(HostContext);
   const running = message.state === "running";
-  const text = message.blocks
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .filter(Boolean)
-    .join("\n\n");
+  const text = answerText(message);
   return (
     <div class="answer" aria-busy={running}>
       {message.notice && <p class="notice">{message.notice}</p>}
-      {message.blocks.map((block, index) => (
-        <AnswerBlock key={index} block={block} />
-      ))}
+      {groupTools(message.blocks).map((block, index, { length }) => {
+        if (Array.isArray(block)) return <Tools key={index} tools={block} open={running && index === length - 1} />;
+        return block.type === "text" ? (
+          <Markdown key={index} text={block.text} />
+        ) : (
+          // Not the key of the item: Claude can have replaced the picture since.
+          <SavedCard key={block.id} item={block.item} />
+        );
+      })}
       {running && <p class="activity">{message.activity}</p>}
       {message.state === "stopped" && <p class="notice">Stopped.</p>}
       {message.error && <ErrorCard error={message.error} canRetry={isLast} />}
@@ -126,17 +167,80 @@ const TOOL_NAMES: Record<string, [running: string, done: string]> = {
   Glob: ["Looking for files", "Looked for files"],
   WebSearch: ["Searching the web for", "Searched the web for"],
   WebFetch: ["Opening", "Opened"],
+  ToolSearch: ["Looking for tools", "Looked for tools"],
+  [toolId("read_collection")]: ["Reading your notes and highlights", "Read your notes and highlights"],
+  [toolId("save_note")]: ["Saving the note", "Saved the note"],
+  [toolId("save_picture")]: ["Saving the picture", "Saved the picture"],
 };
 
-function AnswerBlock({ block }: { block: Block }) {
-  if (block.type === "text") return <Markdown text={block.text} />;
-  const [running, done] = TOOL_NAMES[block.name] ?? [block.name, block.name];
+type TextBlock = Extract<Block, { type: "text" }>;
+type ToolBlock = Extract<Block, { type: "tool" }>;
+type SavedBlock = ToolBlock & { item: SavedItem };
+
+/** Puts tools that follow each other into a list. What Claude has saved stands on its own. */
+function groupTools(blocks: Block[]): (TextBlock | SavedBlock | ToolBlock[])[] {
+  const groups: (TextBlock | SavedBlock | ToolBlock[])[] = [];
+  for (const block of currentBlocks(blocks)) {
+    const last = groups.at(-1);
+    if (block.type === "text") groups.push(block);
+    else if (block.item) groups.push(block as SavedBlock);
+    else if (Array.isArray(last)) last.push(block);
+    else groups.push([block]);
+  }
+  return groups;
+}
+
+/** A note or a picture that is now under the paper. */
+export function SavedCard({ item: { key, kind, title }, remark }: { item: SavedItem; remark?: string }) {
+  const { actions } = useContext(HostContext);
   return (
-    <p class={`tool ${block.state}`} title={block.detail}>
-      <Icon name={block.name === "Read" ? "page" : "search"} size={12} />
+    <button type="button" class={`saved ${kind}`} title={`Open “${title}”`} onClick={() => actions.openItem(key)}>
+      {kind === "image" ? <SavedPicture id={key} /> : <Icon name="note" size={18} />}
+      <span class="saved-text">
+        <span class="saved-title">{title}</span>
+        <span class="caption">
+          {[kind === "image" ? "Picture" : "Note", "saved under this paper", remark].filter(Boolean).join(" · ")}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function SavedPicture({ id }: { id: string }) {
+  const source = useImage(id);
+  return source === "" ? <span class="caption">The picture is missing</span> : <img src={source} alt="" draggable={false} />;
+}
+
+/** What Claude looked up. Several steps fold into one line as soon as the answer goes on. */
+function Tools({ tools, open }: { tools: ToolBlock[]; open: boolean }) {
+  const rows = tools.map((tool) => <Tool key={tool.id} tool={tool} />);
+  if (open || tools.length === 1) return <div class="tools">{rows}</div>;
+  return (
+    <details class="tools">
+      <summary class="tool">
+        <Icon name="chevron" size={12} />
+        {tools.length} steps
+      </summary>
+      {rows}
+    </details>
+  );
+}
+
+const TOOL_ICONS: Record<string, IconName> = {
+  Read: "page",
+  [toolId("read_collection")]: "note",
+  [toolId("save_note")]: "note",
+  [toolId("save_picture")]: "note",
+};
+
+function Tool({ tool }: { tool: ToolBlock }) {
+  const [running, done] = TOOL_NAMES[tool.name] ?? [tool.name, tool.name];
+  return (
+    <p class={`tool ${tool.state}`} title={tool.detail}>
+      <Icon name={TOOL_ICONS[tool.name] ?? "search"} size={12} />
       <span class="ellipsis">
-        {block.state === "running" ? running : done} {block.detail}
-        {block.state === "failed" && " (failed)"}
+        {tool.state === "done" ? done : running} {tool.detail}
+        {tool.state === "failed" && " – failed"}
       </span>
     </p>
   );

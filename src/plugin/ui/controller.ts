@@ -1,36 +1,46 @@
 // Connects one chat panel with the reader it belongs to. Holds everything that
 // must survive a reload of the panel, such as the draft.
 
-import type { ChatActions, ChatHost, ChatState } from "../../shared/host.ts";
+import type { ChatActions, ChatHost, ChatState, NoteTask } from "../../shared/host.ts";
 import type {
   Attachment,
   Conversation,
   ImageAttachment,
   Location,
   PaperRef,
+  SourceLocation,
   TextAttachment,
   TurnError,
 } from "../../shared/types.ts";
+import { Run, toTurnError, usage } from "../claude/run.ts";
 import {
   ask,
   isRunning,
   moveConversation,
-  onConversationChange,
   openInClaudeApp,
   type ReaderContext,
   renameConversation,
   resumeCommand,
   retry,
   stop,
-  toBase64,
-  usage,
 } from "../conversations/service.ts";
-import { deleteConversation, deleteImage, listConversations, loadImage, saveConversation, saveImage } from "../conversations/store.ts";
+import {
+  deleteImage,
+  loadImage,
+  onConversationsChange,
+  paperId,
+  saveConversation,
+  saveImage,
+} from "../conversations/store.ts";
+import { saveSummary } from "../conversations/summary.ts";
 import { errorMessage, logError, newId } from "../env.ts";
+import { encodeImage, type RenderedImage, toPng } from "../images.ts";
+import { openItem } from "../notes/library.ts";
+import { listConversations, noteOf, removeConversation } from "../notes/sync.ts";
 import { prefs } from "../prefs.ts";
 import { type Capture, cancelCapture, capturePage, captureRegion } from "../reader/capture.ts";
 import { loadDocument, paperOf, shortCitation } from "../reader/document.ts";
-import { currentPageIndex, pageLabels, type RenderedImage, showSource, toPng } from "../reader/view.ts";
+import { currentPageIndex, openFile, pageLabels, showSource } from "../reader/view.ts";
 import { chooseFolder, confirm, confirmFolder, promptText } from "./dialogs.ts";
 import { openSettings } from "./settings.ts";
 
@@ -50,22 +60,23 @@ export class ChatController implements ChatHost {
   readonly actions: ChatActions;
   private reader: any;
   private attachment: any;
-  private paper: PaperRef;
   private conversation: Conversation | null = null;
   private conversations: Conversation[] = [];
   private draftText = "";
   private draftAttachments: Attachment[] = [];
   /** Settings for a conversation that has no messages yet. */
   private next = newConversationSettings();
+  private target: ChatState["target"] = null;
   private problem: TurnError | null = null;
   private working: string | null = null;
+  private noteTask: NoteTask | null = null;
+  private noteRun: Run | null = null;
   private listeners = new Set<() => void>();
   private stopObserving: (() => void)[] = [];
 
   constructor(reader: any) {
     this.reader = reader;
     this.attachment = Zotero.Items.get(reader.itemID);
-    this.paper = paperOf(this.attachment);
     this.actions = this.createActions();
     void this.loadConversations();
   }
@@ -87,6 +98,7 @@ export class ChatController implements ChatHost {
     const { conversation } = this;
     const settings = conversation ?? this.next;
     return {
+      attachmentKey: this.attachment.key,
       pageLabels: pageLabels(this.reader),
       canAttachPage: this.attachment.isPDFAttachment(),
       conversation,
@@ -102,8 +114,12 @@ export class ChatController implements ChatHost {
       billingMode: prefs.billingMode,
       usage: usage(),
       quickPrompts: prefs.quickPrompts,
+      markStyle: prefs.markStyle,
+      target: this.target,
       problem: this.problem,
       working: this.working,
+      canSaveNotes: this.attachment.isEditable(),
+      noteTask: this.noteTask,
     };
   }
 
@@ -128,14 +144,25 @@ export class ChatController implements ChatHost {
     await this.addCapture(await capturePage(this.reader, pageIndex, this.attachment.key), "page");
   }
 
+  /** Shows a question, for example the one behind a mark in the document. */
+  async openAt(conversationId: string, messageId: string): Promise<void> {
+    await this.refreshList();
+    this.actions.openConversation(conversationId);
+    this.target = { messageId };
+    this.changed();
+  }
+
   // Internals
+
+  /** Another one as soon as the user creates a parent item for the file. */
+  private get paper(): PaperRef {
+    return paperOf(this.attachment);
+  }
 
   private observe(): void {
     this.stopObserving = [
-      onConversationChange((changed) => {
-        if (changed.paper.libraryID !== this.paper.libraryID || changed.paper.key !== this.paper.key) return;
-        if (!this.conversations.includes(changed)) void this.refreshList();
-        this.changed();
+      onConversationsChange((paper) => {
+        if (paperId(paper) === paperId(this.paper)) void this.refreshList();
       }),
       prefs.observe(() => {
         if (!this.conversation) this.next = { ...newConversationSettings(), ...this.nextOverrides };
@@ -159,7 +186,13 @@ export class ChatController implements ChatHost {
   }
 
   private async refreshList(): Promise<void> {
+    const before = this.conversations;
     this.conversations = await listConversations(this.paper);
+    const { conversation } = this;
+    // It can have been deleted in another place. A new one is not in the list yet.
+    if (conversation && before.includes(conversation) && !this.conversations.includes(conversation)) {
+      this.conversation = null;
+    }
     this.changed();
   }
 
@@ -260,6 +293,37 @@ export class ChatController implements ChatHost {
     if (problem) this.report(new Error(problem));
   }
 
+  private async saveAsNote(ids: string[], wish: string): Promise<void> {
+    const [first, ...others] = this.conversations.filter(({ id }) => ids.includes(id));
+    if (!first || this.noteRun) return;
+    const run = new Run();
+    this.noteRun = run;
+    this.problem = null;
+    const show = (task: NoteTask | null) => {
+      if (this.noteRun !== run) return;
+      this.noteTask = task;
+      this.changed();
+    };
+    show({ state: "reading" });
+    try {
+      const { model, effort } = this.conversation ?? this.next;
+      const summary = await saveSummary(run, {
+        conversations: [first, ...others],
+        wish,
+        document: await loadDocument(this.attachment),
+        model,
+        effort,
+        onWriting: () => show({ state: "writing" }),
+      });
+      show(summary && { state: "saved", ...summary });
+    } catch (error) {
+      if (!run.stopped) this.problem = toTurnError(error);
+      show(null);
+    } finally {
+      if (this.noteRun === run) this.noteRun = null;
+    }
+  }
+
   /** Shows what the panel is busy with while a task runs. */
   private async during<T>(description: string, task: () => Promise<T>): Promise<T> {
     this.working = description;
@@ -307,14 +371,14 @@ export class ChatController implements ChatHost {
           this.changed();
           if (attachment?.kind === "image") await deleteImage(this.paper, id);
         }),
-      pasteImage: (data) => run(async () => this.addImage(await toPng(this.window, data), "pasted")),
+      pasteImage: (data) => run(async () => this.addImage(await toPng(data), "pasted")),
       captureRegion: () =>
         run(async () => {
           if (!cancelCapture(this.reader)) await this.captureRegion();
         }),
       attachPage: () => run(() => this.attachPage(currentPageIndex(this.reader) ?? 0)),
-      showSource: (attachment) => run(() => attachment.source && this.showSource(attachment)),
-      goToPage: (pageIndex) => run(() => this.reader.navigate({ pageIndex })),
+      showSource: ({ source }) => run(() => source && this.show(source)),
+      goToPage: (pageIndex, attachmentKey) => run(() => this.show({ attachmentKey, pageIndex })),
       newConversation: () => {
         this.conversation = null;
         this.nextOverrides = {};
@@ -338,17 +402,45 @@ export class ChatController implements ChatHost {
         run(async () => {
           const conversation = find(id);
           if (!conversation || isRunning(id)) return;
-          const confirmed = confirm(
-            this.window,
-            "Delete this conversation?",
-            `“${conversation.title}” will be deleted from Zotero. This cannot be undone.\n\n` +
-              "The session in Claude Code is not deleted. Claude Code removes old sessions by itself.",
-            "Delete",
-          );
+          const { title } = conversation;
+          const confirmed = noteOf(conversation)
+            ? confirm(
+                this.window,
+                "Move this conversation to the trash?",
+                `“${title}” goes to Zotero's trash together with its note, also on your other devices. ` +
+                  "Restore the note there to get the conversation back.",
+                "Move to Trash",
+              )
+            : confirm(
+                this.window,
+                "Delete this conversation?",
+                `“${title}” will be deleted from Zotero. This cannot be undone.\n\n` +
+                  "The session in Claude Code is not deleted. Claude Code removes old sessions by itself.",
+                "Delete",
+              );
           if (!confirmed) return;
-          await deleteConversation(conversation);
+          await removeConversation(conversation);
           if (this.conversation === conversation) this.conversation = null;
           await this.refreshList();
+        }),
+      saveAsNote: (ids, wish) => run(() => this.saveAsNote(ids, wish)),
+      dismissNoteTask: () => {
+        this.noteRun?.stop();
+        this.noteRun = null;
+        this.noteTask = null;
+        this.changed();
+      },
+      openNote: () =>
+        run(async () => {
+          const note = this.conversation && noteOf(this.conversation);
+          if (!note) throw new Error("This conversation has no note yet.");
+          await openItem(note);
+        }),
+      openItem: (key) =>
+        run(async () => {
+          const item = Zotero.Items.getByLibraryAndKey(this.paper.libraryID, key);
+          if (!item || item.deleted) throw new Error("This is no longer in your library.");
+          await openItem(item);
         }),
       setLocation: (location) => run(() => this.setLocation(location)),
       chooseFolder: () =>
@@ -358,13 +450,12 @@ export class ChatController implements ChatHost {
         }),
       setModel: (model) => run(() => this.changeSettings({ model })),
       setEffort: (effort) => run(() => this.changeSettings({ effort })),
+      setMarkStyle: prefs.setMarkStyle,
       openInClaude: () =>
-        run(() =>
-          this.during("Opening the Claude app…", async () => {
-            if (!this.conversation) throw new Error("Ask a question first. There is no conversation to open yet.");
-            await openInClaudeApp(this.conversation);
-          }),
-        ),
+        run(async () => {
+          if (!this.conversation) throw new Error("Ask a question first. There is no conversation to open yet.");
+          await openInClaudeApp(this.conversation);
+        }),
       copyResumeCommand: () =>
         run(() => {
           const command = this.conversation && resumeCommand(this.conversation);
@@ -382,7 +473,9 @@ export class ChatController implements ChatHost {
       },
       loadImage: async (id) => {
         const data = await loadImage(this.paper, id);
-        return data ? `data:image/png;base64,${toBase64(data)}` : "";
+        if (!data) return "";
+        const { type, base64 } = encodeImage(data);
+        return `data:${type};base64,${base64}`;
       },
     };
   }
@@ -398,16 +491,13 @@ export class ChatController implements ChatHost {
     this.changed();
   }
 
-  private async showSource(attachment: Attachment): Promise<void> {
-    const source = attachment.source!;
-    if (source.attachmentKey === this.attachment.key) return showSource(this.reader, source);
-    // The selection comes from another file of the same paper.
-    const other = Zotero.Items.getByLibraryAndKey(this.paper.libraryID, source.attachmentKey);
-    if (!other) throw new Error("The file this selection came from is no longer in your library.");
-    await Zotero.Reader.open(
-      other.id,
-      source.position ? { position: source.position } : { pageIndex: source.pageIndex ?? 0 },
-    );
+  /** Goes to a place in the open file, or in another file of the paper. */
+  private async show(source: SourceLocation): Promise<void> {
+    const { attachmentKey, position, pageIndex = 0 } = source;
+    if (attachmentKey === this.attachment.key) return showSource(this.reader, source);
+    const other = Zotero.Items.getByLibraryAndKey(this.paper.libraryID, attachmentKey);
+    if (!other) throw new Error("This file is no longer in your library.");
+    await openFile(other.id, position ? { position } : { pageIndex });
   }
 }
 

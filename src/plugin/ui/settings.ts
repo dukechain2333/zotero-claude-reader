@@ -6,6 +6,7 @@ import { authStatus, findInstall } from "../claude/install.ts";
 import { errorMessage, logError, PLUGIN_ID } from "../env.ts";
 import { prefs } from "../prefs.ts";
 import { DEFAULT_QUICK_PROMPTS } from "../../shared/quick-prompts.ts";
+import { defaultLanguage } from "../translation.ts";
 import { chooseFolder, confirmFolder } from "./dialogs.ts";
 
 const PANE_ID = "claude-reader-settings";
@@ -93,6 +94,7 @@ export function initSettings(window: any): void {
     showFolder();
   });
   element("quick-prompts").placeholder = DEFAULT_QUICK_PROMPTS;
+  element("translation-language").placeholder = `${defaultLanguage()} (automatic)`;
 
   showKey();
   showFolder();

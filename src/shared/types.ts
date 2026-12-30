@@ -50,6 +50,9 @@ export type BillingMode = "subscription" | "api" | "api-first" | "subscription-f
 
 export type ContextMode = "full" | "nearby" | "selection";
 
+/** How places with a conversation look in the document. */
+export type MarkStyle = "highlight" | "box" | "none";
+
 export type ErrorKind =
   | "not-installed"
   | "outdated"
@@ -70,9 +73,24 @@ export interface TurnError {
   message: string;
 }
 
+/** Something that Claude added to the paper in the user's library. */
+export interface SavedItem {
+  key: string;
+  kind: "note" | "image";
+  title: string;
+}
+
 export type Block =
   | { type: "text"; text: string }
-  | { type: "tool"; id: string; name: string; detail: string; state: "running" | "done" | "failed" };
+  | {
+      type: "tool";
+      id: string;
+      name: string;
+      detail: string;
+      state: "running" | "done" | "failed";
+      /** What the tool has saved. */
+      item?: SavedItem;
+    };
 
 export interface UserMessage {
   id: string;
@@ -93,6 +111,8 @@ export interface AssistantMessage {
   notice?: string;
   error?: TurnError;
   model?: string;
+  /** Key of the file that was open. Page references in the answer point to it. */
+  attachmentKey?: string;
   credential?: Credential;
   /** List-price estimate reported by Claude Code. Only billed in API mode. */
   costUSD?: number;
@@ -126,6 +146,16 @@ export interface Session {
   context: Record<string, SentContext>;
 }
 
+/** The Zotero notes that carry a conversation to the user's other devices. */
+export interface NoteLink {
+  /** Keys of the notes. A long conversation goes on in another one. */
+  keys: string[];
+  /** Ids of the questions that were written to a note, even if the user removed them there. */
+  questions: string[];
+  /** The notes are in Zotero's trash, so the conversation is hidden. */
+  trashed?: boolean;
+}
+
 export interface Conversation {
   schema: 1;
   id: string;
@@ -136,6 +166,8 @@ export interface Conversation {
   model: string;
   effort: string;
   messages: Message[];
+  /** Missing when the conversation is only on this computer. */
+  notes?: NoteLink;
   createdAt: number;
   updatedAt: number;
 }

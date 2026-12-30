@@ -1,4 +1,4 @@
-import type { BillingMode, ContextMode, QuickPrompt } from "../shared/types.ts";
+import type { BillingMode, ContextMode, MarkStyle, QuickPrompt } from "../shared/types.ts";
 import { parseQuickPrompts } from "../shared/quick-prompts.ts";
 
 const PREFIX = "extensions.claude-reader.";
@@ -40,6 +40,10 @@ export const prefs = {
   get customizations(): boolean {
     return get("customizations", false);
   },
+  /** Whether Claude can read the user's notes on a paper and add notes and pictures to it. */
+  get libraryTools(): boolean {
+    return get("libraryTools", true);
+  },
   /** Folder for new conversations. Empty means "No folder". */
   get defaultFolder(): string {
     return get("defaultFolder", "");
@@ -65,6 +69,47 @@ export const prefs = {
   trustFolder(path: string): void {
     const folders = [path, ...prefs.trustedFolders.filter((other) => other !== path)];
     set("trustedFolders", JSON.stringify(folders.slice(0, 20)));
+  },
+  /** Name of the language that passages are translated into. Empty means the user's own. */
+  get translationLanguage(): string {
+    return get("translation.language", "").trim();
+  },
+  get translationModel(): string {
+    return get("translation.model", "sonnet").trim();
+  },
+  get markStyle(): MarkStyle {
+    return get("marks", "highlight") as MarkStyle;
+  },
+  setMarkStyle(style: MarkStyle): void {
+    set("marks", style);
+  },
+  /** Whether conversations are kept as Zotero notes, which Zotero syncs. */
+  get keepNotes(): boolean {
+    return get("notes", true);
+  },
+  get keepGroupNotes(): boolean {
+    return get("notes.groups", false);
+  },
+  /** Conversations that did not change since then are in their notes. */
+  get notesCheckedAt(): number {
+    return get("notes.checkedAt", 0) * 1000;
+  },
+  setNotesCheckedAt(time: number): void {
+    // Preferences cannot hold milliseconds.
+    set("notes.checkedAt", Math.floor(time / 1000));
+  },
+  /** Whether the chat is open next to the document. */
+  get panelOpen(): boolean {
+    return get("panel.open", false);
+  },
+  setPanelOpen(open: boolean): void {
+    set("panel.open", open);
+  },
+  get panelWidth(): number {
+    return get("panel.width", 400);
+  },
+  setPanelWidth(width: number): void {
+    set("panel.width", Math.round(width));
   },
   /** Calls the listener when any of the plugin's settings change. */
   observe(listener: () => void): () => void {

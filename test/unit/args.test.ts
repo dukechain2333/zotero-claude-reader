@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildControlArgs, buildEnvironment, buildTurnArgs, REQUIRED_FLAGS, type TurnOptions } from "../../src/plugin/claude/args.ts";
+import {
+  buildControlArgs,
+  buildEnvironment,
+  buildOneShotArgs,
+  buildTurnArgs,
+  REQUIRED_FLAGS,
+  type TurnOptions,
+} from "../../src/plugin/claude/args.ts";
 
 const OPTIONS: TurnOptions = {
   sessionId: "11111111-2222-4333-8444-555555555555",
@@ -19,8 +26,12 @@ test("a turn can only read, and ignores the user's settings by default", () => {
   assert.equal(valueOf(args, "--tools"), "Read,Grep,Glob");
   assert.equal(valueOf(args, "--permission-prompts"), "none");
   assert.equal(valueOf(args, "--add-dir"), "/data/text");
-  for (const flag of ["--safe-mode", "--restricted", "--strict-mcp-config"]) assert.ok(args.includes(flag), flag);
+  for (const flag of ["--restricted", "--strict-mcp-config", "--disable-slash-commands"]) {
+    assert.ok(args.includes(flag), flag);
+  }
+  assert.equal(valueOf(args, "--setting-sources"), "");
   assert.ok(!args.includes("--allowedTools"));
+  assert.ok(!args.includes("--mcp-config"));
 });
 
 test("web access adds the two web tools and nothing else", () => {
@@ -29,10 +40,19 @@ test("web access adds the two web tools and nothing else", () => {
   assert.equal(valueOf(args, "--allowedTools"), "WebSearch,WebFetch");
 });
 
-test("customizations keep the tool list and the permission mode", () => {
+test("the plugin's own tools are allowed one by one", () => {
+  const ownTools = { configPath: "/data/run/1.json", names: ["mcp__claude-reader__save_note"] };
+  const args = buildTurnArgs({ ...OPTIONS, webAccess: true, ownTools });
+  assert.equal(valueOf(args, "--mcp-config"), "/data/run/1.json");
+  assert.equal(valueOf(args, "--allowedTools"), "WebSearch,WebFetch,mcp__claude-reader__save_note");
+  assert.equal(valueOf(args, "--tools"), "Read,Grep,Glob,WebSearch,WebFetch");
+  assert.ok(!args.includes("--safe-mode"), "safe mode would switch the plugin's tools off");
+});
+
+test("customizations only add the search for the user's MCP tools", () => {
   const args = buildTurnArgs({ ...OPTIONS, customizations: true });
-  assert.ok(!args.includes("--safe-mode"));
-  assert.equal(valueOf(args, "--tools"), "Read,Grep,Glob");
+  assert.ok(!args.includes("--setting-sources"));
+  assert.equal(valueOf(args, "--tools"), "Read,Grep,Glob,ToolSearch");
   assert.equal(valueOf(args, "--permission-prompts"), "none");
 });
 
@@ -67,12 +87,23 @@ test("every flag in use is checked before the first turn", () => {
       title: "Title",
       allowAccountSwitch: true,
       maxBudgetUSD: 1,
+      ownTools: { configPath: "/data/run/1.json", names: ["mcp__claude-reader__save_note"] },
     }),
     ...buildTurnArgs(OPTIONS),
+    ...buildOneShotArgs({ systemPrompt: "Translate.", model: "", effort: "" }),
     ...buildControlArgs(OPTIONS.sessionId),
   ];
   const flags = new Set(everything.filter((arg) => arg.startsWith("--") && arg !== "--verbose"));
   assert.deepEqual([...flags].sort(), REQUIRED_FLAGS.toSorted());
+});
+
+test("a request for one piece of text has no tools and leaves no session", () => {
+  const args = buildOneShotArgs({ systemPrompt: "Translate.", model: "sonnet", effort: "low", maxBudgetUSD: 2 });
+  assert.equal(valueOf(args, "--tools"), "");
+  for (const flag of ["--safe-mode", "--no-session-persistence"]) assert.ok(args.includes(flag), flag);
+  assert.equal(valueOf(args, "--model"), "sonnet");
+  assert.equal(valueOf(args, "--effort"), "low");
+  assert.equal(valueOf(args, "--max-budget-usd"), "2.00");
 });
 
 test("a control process has no tools", () => {
@@ -95,6 +126,7 @@ test("credentials from the shell never reach Claude Code", () => {
     HOME: "/home/reader",
     PATH: "/usr/bin",
     CLAUDE_CONFIG_DIR: "/home/reader/claude",
+    CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "0",
   });
   assert.equal(buildEnvironment(inherited, [], "saved-key", false)["ANTHROPIC_API_KEY"], "saved-key");
 });
@@ -103,5 +135,6 @@ test("extra folders come first in PATH, without duplicates", () => {
   const unix = buildEnvironment({ PATH: "/usr/bin:/opt/bin" }, ["/opt/bin", "/home/bin"], null, false);
   assert.equal(unix["PATH"], "/opt/bin:/home/bin:/usr/bin");
   const windows = buildEnvironment({ Path: "C:\\Windows" }, ["C:\\bin"], null, true);
-  assert.deepEqual(windows, { Path: "C:\\bin;C:\\Windows" });
+  assert.equal(windows["Path"], "C:\\bin;C:\\Windows");
+  assert.ok(!("PATH" in windows));
 });

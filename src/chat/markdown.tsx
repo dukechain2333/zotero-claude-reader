@@ -8,7 +8,7 @@ import type { ComponentChildren, VNode } from "preact";
 import { memo } from "preact/compat";
 import { useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { HostContext } from "./host-context.ts";
-import { type MathToken, type PagesToken, tokenize } from "./tokens.ts";
+import { type MathToken, type PagesToken, tokenize } from "../shared/tokens.ts";
 
 export function Markdown({ text }: { text: string }) {
   const tokens = useMemo(() => tokenize(text), [text]);
@@ -165,7 +165,7 @@ function Link({ url, children }: { url: string; children: ComponentChildren }) {
 }
 
 function Pages({ token }: { token: PagesToken }) {
-  const { actions, pageLabels } = useContext(HostContext);
+  const { actions, attachmentKey, pageLabels } = useContext(HostContext);
   return (
     <span class="pages">
       {token.parts.map(({ text, page }, index) => {
@@ -175,9 +175,9 @@ function Pages({ token }: { token: PagesToken }) {
           <button
             key={index}
             type="button"
-            class="link"
+            class="page-link"
             title={label ? `Go to page ${label} (${page} in the file)` : `Go to page ${page}`}
-            onClick={() => actions.goToPage(page - 1)}
+            onClick={() => actions.goToPage(page - 1, attachmentKey)}
           >
             {/* Show the numbers that are printed on the pages, as Zotero does. */}
             {text.replace(/\d+/g, (number) => pageLabels[Number(number) - 1] ?? number)}

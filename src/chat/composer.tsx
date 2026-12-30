@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ChatActions, ChatState } from "../shared/host.ts";
 import type { UsageWindow } from "../shared/types.ts";
 import { Attachments } from "./attachments.tsx";
-import { capitalize, dollars, formatResetTime, modelName, percent } from "./format.ts";
+import { capitalize, dollars, formatResetTime, modelName, percent } from "../shared/format.ts";
 import { Icon } from "./icons.tsx";
 import { Menu, MenuHeading, MenuItem } from "./menu.tsx";
 

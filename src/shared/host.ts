@@ -7,12 +7,16 @@ import type {
   Conversation,
   ConversationSummary,
   Location,
+  MarkStyle,
   QuickPrompt,
+  SavedItem,
   TurnError,
   UsageSnapshot,
 } from "./types.ts";
 
 export interface ChatState {
+  /** The file that is open. */
+  attachmentKey: string;
   /** Printed page labels by page index. Empty when they match the page numbers. */
   pageLabels: string[];
   canAttachPage: boolean;
@@ -30,11 +34,27 @@ export interface ChatState {
   billingMode: BillingMode;
   usage: UsageSnapshot;
   quickPrompts: QuickPrompt[];
+  /** How places with a conversation look in the document. */
+  markStyle: MarkStyle;
+  /** The question to scroll to, after a click on its mark in the document. A new object for each click. */
+  target: { messageId: string } | null;
   /** A problem that is not tied to one message, such as a failed move. */
   problem: TurnError | null;
   /** What a move or another short task is doing, while it blocks the conversation. */
   working: string | null;
+  canSaveNotes: boolean;
+  noteTask: NoteTask | null;
 }
+
+/** A note about several conversations, while Claude is working on it and right after. */
+export type NoteTask =
+  | { state: "reading" | "writing" }
+  | {
+      state: "saved";
+      item: SavedItem;
+      /** False if the conversations were too long to use all of them. */
+      isComplete: boolean;
+    };
 
 export interface ChatActions {
   send(text: string): void;
@@ -48,7 +68,8 @@ export interface ChatActions {
   captureRegion(): Promise<void>;
   attachPage(): void;
   showSource(attachment: Attachment): void;
-  goToPage(pageIndex: number): void;
+  /** Goes to a page of the open file, or of another file of the paper. */
+  goToPage(pageIndex: number, attachmentKey: string): void;
   newConversation(): void;
   openConversation(id: string): void;
   renameConversation(id: string): void;
@@ -57,12 +78,22 @@ export interface ChatActions {
   chooseFolder(): void;
   setModel(model: string): void;
   setEffort(effort: string): void;
+  setMarkStyle(style: MarkStyle): void;
   openInClaude(): void;
   copyResumeCommand(): void;
+  /** Lets Claude turn conversations into one note. `wish` is what the user wants it to be like. */
+  saveAsNote(conversationIds: string[], wish: string): void;
+  /** Stops the work on a note, or takes the finished one off the screen. */
+  dismissNoteTask(): void;
+  /** Opens the Zotero note that holds the conversation. */
+  openNote(): void;
+  /** Opens a note or a picture that Claude has added to the paper. */
+  openItem(key: string): void;
   copyText(text: string): void;
   openLink(url: string): void;
   openSettings(): void;
   dismissProblem(): void;
+  /** Takes the id of an image, or the key of a picture in the library. Resolves to "" if it is missing. */
   loadImage(id: string): Promise<string>;
 }
 
@@ -75,6 +106,7 @@ export interface ChatHost {
 
 /** What the chat page exposes to the plugin. */
 export interface ChatPage {
-  mount(host: ChatHost): void;
+  /** Shows a chat in place of the one before. `onClose` adds a close button. */
+  mount(host: ChatHost, onClose?: () => void): void;
   focusComposer(): void;
 }
