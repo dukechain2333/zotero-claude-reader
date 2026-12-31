@@ -59,6 +59,11 @@ export function isRunning(conversationId: string): boolean {
   return active.has(conversationId);
 }
 
+/** Whether any question is being answered, from the moment it was sent. */
+export function isAnswering(): boolean {
+  return active.size > 0;
+}
+
 export function stop(conversationId: string): void {
   active.get(conversationId)?.stop();
 }

@@ -20,6 +20,11 @@ export interface ExitInfo {
 
 const running = new Set<ClaudeProcess>();
 
+/** Whether Claude is busy with anything, such as an answer, a note or a translation. */
+export function isClaudeRunning(): boolean {
+  return running.size > 0;
+}
+
 /** Stops every process the plugin started. Used when the plugin shuts down. */
 export function killAll(): void {
   for (const process of running) process.kill();

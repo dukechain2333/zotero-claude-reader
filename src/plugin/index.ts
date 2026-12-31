@@ -10,6 +10,7 @@ import { registerReaderHooks, removeReaderElements } from "./reader/hooks.ts";
 import { registerNoteLinks, removeNoteLinks } from "./ui/note-links.ts";
 import { addPanel, removePanel, removePanels } from "./ui/panel.ts";
 import { initSettings, registerSettings } from "./ui/settings.ts";
+import { guardUpdates, stopGuardingUpdates } from "./updates.ts";
 
 export async function startup({ version, rootURI }: { version: string; rootURI: string }): Promise<void> {
   await Zotero.initializationPromise;
@@ -19,12 +20,14 @@ export async function startup({ version, rootURI }: { version: string; rootURI: 
   await registerSettings(rootURI);
   loadLedger().catch(logError);
   startSync();
+  guardUpdates();
   // settings.xhtml has no other way to reach the plugin.
   Zotero.ClaudeReader = { initSettings };
   log(`Version ${version} started`);
 }
 
 export function shutdown(): void {
+  stopGuardingUpdates();
   stopAll();
   killAll();
   stopToolServer();

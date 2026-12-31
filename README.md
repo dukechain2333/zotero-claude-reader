@@ -29,15 +29,11 @@ It was developed and tested on macOS with Zotero 10.0.12 and Claude Code 2.1.358
 
 ## Install
 
-1. Build the plugin with Node.js 22.18 or later:
-
-   ```sh
-   npm ci
-   npm run build
-   ```
-
+1. Download the `.xpi` file of the [latest release](https://github.com/dukechain2333/zotero-claude-reader/releases/latest). In Firefox, right-click it and choose **Save Link As…**, or Firefox tries to install it itself.
 2. In Zotero, open **Tools → Plugins**, click the gear, and choose **Install Plugin From File…**
-3. Select `dist/zotero-claude-reader-0.2.1.xpi`.
+3. Select the file.
+
+Once a day, Zotero looks for a new version on GitHub and installs it by itself. An update waits while Claude is working or while you have a question that you have not sent. To turn this off, open the plugin in **Tools → Plugins** and set **Allow automatic updates** to **Off**.
 
 The settings are in Zotero's settings window, under **Claude Reader**. The first line there says whether the plugin found Claude Code and which plan it is signed in with.
 
@@ -146,14 +142,16 @@ The plugin stops using the key when it reaches your monthly budget, which is $10
 
 ## Development
 
+You need Node.js 22.18 or later.
+
 ```sh
+npm ci          # install what the build needs
+npm run build   # build dist/zotero-claude-reader-<version>.xpi
 npm run watch   # rebuild on every change
 npm run check   # types, unit tests and a build
 ```
 
 To run the plugin from the build folder, create an [extension proxy file](https://www.zotero.org/support/dev/client_coding/plugin_development) named `zotero-claude-reader@local` that contains the absolute path of `build/addon`. After each build, restart Zotero with `-purgecaches`.
-
-Zotero requires an `update_url` in the manifest. It is only a placeholder here, so Zotero does not update the plugin by itself. To update, build it and install it again. Zotero does not need a restart.
 
 | Folder | Content |
 | --- | --- |
@@ -164,6 +162,13 @@ Zotero requires an `update_url` in the manifest. It is only a placeholder here, 
 | `test/unit` | Tests for everything that works without Zotero |
 
 Each question starts one `claude -p` process, which gets the question as JSON and streams the answer back. Follow-up questions resume the same session. The tools for the library come from an MCP server in the plugin. Translations and combined notes are requests without tools or a session.
+
+### Releases
+
+1. Set the new version with `npm version --no-git-tag-version <version>`, run `npm run check`, and commit.
+2. Create a release on GitHub with the tag `v<version>`. Attach both files from `dist`: the `.xpi` and `updates.json`.
+
+Zotero reads `updates.json` from the latest release to find out about new versions, so every release needs one. If you publish a fork, first change `homepage_url` and `update_url` in `addon/manifest.json`. Otherwise Zotero replaces your version with the next one from here.
 
 ## License
 

@@ -1,9 +1,11 @@
 // Builds the plugin into build/addon and packs it as dist/<name>-<version>.xpi.
+// A release on GitHub consists of that file and dist/updates.json.
 //
 //   node scripts/build.mjs           build once
 //   node scripts/build.mjs --watch   build again after every change
 
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import { watch } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -21,8 +23,8 @@ async function buildAddon() {
   await cp(join(root, "addon"), out, { recursive: true, filter: (path) => basename(path) !== ".DS_Store" });
 
   const manifestPath = join(out, "manifest.json");
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  await writeFile(manifestPath, `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
+  const manifest = { ...JSON.parse(await readFile(manifestPath, "utf8")), version };
+  await writeFile(manifestPath, toJSON(manifest));
 
   const options = { bundle: true, format: "iife", target: "firefox140", charset: "utf8", logLevel: "warning" };
   await Promise.all([
@@ -43,10 +45,32 @@ async function buildAddon() {
     writeLicenses(),
   ]);
 
-  const target = join(root, "dist", `${name}-${version}.xpi`);
-  await mkdir(join(root, "dist"), { recursive: true });
-  await writeFile(target, zip(await readFiles(out)));
-  console.log(`Built ${target}`);
+  const dist = join(root, "dist");
+  const file = `${name}-${version}.xpi`;
+  const xpi = zip(await readFiles(out));
+  await mkdir(dist, { recursive: true });
+  await writeFile(join(dist, file), xpi);
+  await writeFile(join(dist, "updates.json"), toJSON(updateList(manifest, file, xpi)));
+  console.log(`Built ${join(dist, file)}`);
+}
+
+/**
+ * Tells Zotero that this version exists and where it is. `update_url` in the
+ * manifest points to this file in the latest release.
+ */
+function updateList({ applications, homepage_url }, file, xpi) {
+  const { id, strict_min_version, strict_max_version } = applications.zotero;
+  const update = {
+    version,
+    update_link: `${homepage_url}/releases/download/v${version}/${file}`,
+    update_hash: `sha256:${createHash("sha256").update(xpi).digest("hex")}`,
+    applications: { zotero: { strict_min_version, strict_max_version } },
+  };
+  return { addons: { [id]: { updates: [update] } } };
+}
+
+function toJSON(value) {
+  return `${JSON.stringify(value, null, 2)}\n`;
 }
 
 /** KaTeX's style sheet and fonts, without the formats that Zotero never loads. */

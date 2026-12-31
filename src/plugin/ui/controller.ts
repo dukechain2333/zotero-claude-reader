@@ -56,6 +56,11 @@ export function controllerFor(reader: any): ChatController {
   return controller;
 }
 
+/** Whether an open document has a question that was started but not sent. */
+export function hasUnsentQuestion(): boolean {
+  return Zotero.Reader._readers.some((reader: any) => controllers.get(reader)?.hasDraft);
+}
+
 export class ChatController implements ChatHost {
   readonly actions: ChatActions;
   private reader: any;
@@ -121,6 +126,10 @@ export class ChatController implements ChatHost {
       canSaveNotes: this.attachment.isEditable(),
       noteTask: this.noteTask,
     };
+  }
+
+  get hasDraft(): boolean {
+    return this.draftText.trim() !== "" || this.draftAttachments.length > 0;
   }
 
   // Called from the reader
