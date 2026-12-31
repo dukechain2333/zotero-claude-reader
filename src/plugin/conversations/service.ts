@@ -15,6 +15,7 @@ import { buildTurnArgs } from "../claude/args.ts";
 import { openInDesktopApp } from "../claude/desktop.ts";
 import { findInstall } from "../claude/install.ts";
 import { offerTools, type ToolOffer } from "../claude/mcp-server.ts";
+import { modelFor, modelList, refreshModels } from "../claude/models.ts";
 import { moveSession } from "../claude/move.ts";
 import { type Account, type Attempt, ReportedError, Run, toTurnError, withAccount } from "../claude/run.ts";
 import { Turn } from "../claude/turn.ts";
@@ -201,7 +202,7 @@ async function runTurn(
       interfaceLanguage: languageName(Zotero.locale),
       tools: offer?.names ?? [],
     }),
-    model: conversation.model,
+    model: await modelFor(conversation.model),
     effort: conversation.effort,
     readableDirs: [textDir(conversation.paper)],
     webAccess: prefs.webAccess,
@@ -229,6 +230,8 @@ async function runTurn(
   });
   const { reducer } = turn;
   const result = await run.start(turn).finally(() => offer?.end());
+  // Claude Code also updates itself while Zotero is open, and can have new models then.
+  if (reducer.version && reducer.version !== modelList()?.version) refreshModels(true);
 
   if (!session.started || (isNew && !result.ok && !reducer.hasOutput && !run.stopped)) {
     // Nothing useful is in this session, so let the next attempt start afresh.

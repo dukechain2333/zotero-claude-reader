@@ -5,7 +5,7 @@
 import type { Credential, TurnError, UsageSnapshot } from "../../shared/types.ts";
 import { hasApiKey, loadApiKey } from "../billing/api-key.ts";
 import { apiSpentUSD, loadLedger, recordApiSpending } from "../billing/ledger.ts";
-import { planCredentials, shouldSwitch } from "../billing/policy.ts";
+import { type CredentialPlan, planCredentials, shouldSwitch } from "../billing/policy.ts";
 import { dataDir, errorMessage, logError } from "../env.ts";
 import { prefs } from "../prefs.ts";
 import { buildOneShotArgs } from "./args.ts";
@@ -77,10 +77,9 @@ export function usage(): UsageSnapshot {
   };
 }
 
-/** Resolves when the request is complete or stopped. Throws a `ReportedError` when it failed. */
-export async function withAccount(run: Run, attempt: (account: Account) => Promise<Attempt>): Promise<void> {
-  const [install] = await Promise.all([findInstall(), loadLedger()]);
-  const plan = planCredentials(prefs.billingMode, {
+async function planAccounts(): Promise<CredentialPlan> {
+  await loadLedger();
+  return planCredentials(prefs.billingMode, {
     // Look for the key itself. Without one, Claude Code would use the subscription.
     hasApiKey: loadApiKey() !== null,
     spentUSD: apiSpentUSD(),
@@ -88,6 +87,17 @@ export async function withAccount(run: Run, attempt: (account: Account) => Promi
     planBlockedUntil: planLimits.blockedUntil,
     now: Date.now(),
   });
+}
+
+/** The API key, if the next request is billed to it. */
+export async function nextApiKey(): Promise<string | null> {
+  const plan = await planAccounts();
+  return plan.ok && plan.order[0] === "api" ? loadApiKey() : null;
+}
+
+/** Resolves when the request is complete or stopped. Throws a `ReportedError` when it failed. */
+export async function withAccount(run: Run, attempt: (account: Account) => Promise<Attempt>): Promise<void> {
+  const [install, plan] = await Promise.all([findInstall(), planAccounts()]);
   if (!plan.ok) throw new ReportedError(plan.error);
 
   let { notice } = plan;
@@ -115,6 +125,13 @@ export async function withAccount(run: Run, attempt: (account: Account) => Promi
   }
 }
 
+/** A working directory for requests that have nothing to do with a folder. No project's settings are in it. */
+export async function emptyDir(): Promise<string> {
+  const path = dataDir("empty");
+  await IOUtils.makeDirectory(path, { ignoreExisting: true, createAncestors: true });
+  return path;
+}
+
 export interface OneShotRequest {
   systemPrompt: string;
   /** Content blocks in the format of the Claude Messages API. */
@@ -128,9 +145,7 @@ export interface OneShotRequest {
 /** Asks for one piece of text. Claude has no tools here, and Claude Code keeps no session. */
 export async function runOnce(run: Run, request: OneShotRequest): Promise<string> {
   const { content, onText, ...options } = request;
-  // Nothing in this folder belongs to a project.
-  const cwd = dataDir("empty");
-  await IOUtils.makeDirectory(cwd, { ignoreExisting: true, createAncestors: true });
+  const cwd = await emptyDir();
   let text = "";
   await withAccount(run, async ({ install, credential, apiKey, maxBudgetUSD }) => {
     const turn = new Turn({

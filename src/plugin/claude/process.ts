@@ -121,6 +121,43 @@ function parseLine(line: string): any {
   }
 }
 
+/** Claude Code's reply to a control request. */
+export interface Reply {
+  response?: any;
+  error?: string;
+}
+
+/**
+ * Starts Claude Code only for requests to itself. No model sees them, so they cost
+ * nothing. Resolves to the replies in the order of the requests.
+ */
+export async function sendRequests(
+  options: SpawnOptions,
+  requests: { subtype: string; [field: string]: unknown }[],
+  timeoutMs: number,
+): Promise<Reply[]> {
+  const process = await ClaudeProcess.spawn(options);
+  const timer = setTimeout(() => process.kill(), timeoutMs);
+  const replies = new Map<string, Reply>();
+  try {
+    for (const [index, request] of requests.entries()) {
+      // If this fails, Claude Code has stopped already, and `stderr` says why.
+      await process.write({ type: "control_request", request_id: `${index}`, request }).catch(() => {});
+    }
+    for await (const { type, response } of process.messages()) {
+      if (type !== "control_response") continue;
+      replies.set(response.request_id, response);
+      if (replies.size === requests.length) return requests.map((_, index) => replies.get(`${index}`)!);
+    }
+    const { stderr } = await process.exited;
+    throw new Error(stderr || "Claude Code did not answer.");
+  } finally {
+    await process.closeInput();
+    await process.exited;
+    clearTimeout(timer);
+  }
+}
+
 /** Runs a short command and returns its output. */
 export async function runCommand(
   options: Omit<SpawnOptions, "cwd" | "apiKey"> & { timeoutMs: number },

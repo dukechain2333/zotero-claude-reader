@@ -1,6 +1,7 @@
 // The contract between the chat page and the plugin. The chat page only draws
 // `ChatState` and calls `ChatActions`; it never touches Zotero or Claude Code.
 
+import type { ModelList } from "./models.ts";
 import type {
   Attachment,
   BillingMode,
@@ -31,8 +32,11 @@ export interface ChatState {
   location: Location;
   /** Folders the user already agreed to use, most recent first. */
   recentFolders: string[];
+  /** Empty for the default, like the effort. */
   model: string;
   effort: string;
+  /** Null as long as it is not known which models there are. */
+  models: ModelList | null;
   billingMode: BillingMode;
   usage: UsageSnapshot;
   quickPrompts: QuickPrompt[];
@@ -82,6 +86,8 @@ export interface ChatActions {
   deleteConversation(id: string): void;
   setLocation(location: Location): void;
   chooseFolder(): void;
+  /** Asks Claude Code if there are other models by now. */
+  refreshModels(): void;
   setModel(model: string): void;
   setEffort(effort: string): void;
   setMarkStyle(style: MarkStyle): void;

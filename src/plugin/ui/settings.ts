@@ -3,10 +3,12 @@
 import { hasApiKey, removeApiKey, saveApiKey } from "../billing/api-key.ts";
 import { apiSpentUSD, loadLedger } from "../billing/ledger.ts";
 import { authStatus, findInstall } from "../claude/install.ts";
+import { modelList, onModelsChange, refreshModels } from "../claude/models.ts";
 import { errorMessage, logError, PLUGIN_ID } from "../env.ts";
 import { prefs } from "../prefs.ts";
+import { defaultLabel, modelLabel, modelOptions } from "../../shared/models.ts";
 import { DEFAULT_QUICK_PROMPTS } from "../../shared/quick-prompts.ts";
-import { defaultLanguage } from "../translation.ts";
+import { defaultLanguage, TRANSLATION_MODEL } from "../translation.ts";
 import { chooseFolder, confirmFolder } from "./dialogs.ts";
 
 const PANE_ID = "claude-reader-settings";
@@ -43,6 +45,7 @@ export function initSettings(window: any): void {
     delete status.dataset.state;
     try {
       const install = await findInstall(true);
+      refreshModels(true);
       const { loggedIn, plan } = await authStatus(install);
       const account = loggedIn
         ? `signed in${plan ? ` with a ${plan[0]!.toUpperCase()}${plan.slice(1)} plan` : ""}`
@@ -62,6 +65,25 @@ export function initSettings(window: any): void {
     element("key-remove").disabled = !saved;
   };
 
+  /** `fallback` is the model that the plugin uses if the user has not chosen one. */
+  const fillModels = (id: string, chosen: string, fallback: string) => {
+    const menu = element(id);
+    const list = modelList();
+    const add = (value: string) => menu.appendItem(modelLabel(value, list), value);
+    const options = modelOptions(chosen, list);
+    const older = options.filter(({ isOlder }) => isOlder);
+    menu.removeAllItems();
+    menu.appendItem(defaultLabel(fallback, list), "");
+    for (const { value, isOlder } of options) if (!isOlder) add(value);
+    if (older.length) menu.menupopup.append(window.document.createXULElement("menuseparator"));
+    for (const { value } of older) add(value);
+    menu.value = chosen;
+  };
+  const showModels = () => {
+    fillModels("model", prefs.model, "");
+    fillModels("translation-model", prefs.translationModel, TRANSLATION_MODEL);
+  };
+
   const showSpending = async () => {
     await loadLedger();
     element("spent").textContent = `$${apiSpentUSD().toFixed(2)} used in this period, by Claude Code's own estimate.`;
@@ -79,10 +101,12 @@ export function initSettings(window: any): void {
     if (!key.startsWith("sk-ant-")) throw new Error("That does not look like an Anthropic API key. Keys start with sk-ant-.");
     await saveApiKey(key);
     showKey();
+    refreshModels();
   });
   onClick("key-remove", () => {
     removeApiKey();
     showKey();
+    refreshModels();
   });
   onClick("folder-choose", async () => {
     const path = await chooseFolder(window, "Choose a Folder for New Conversations");
@@ -98,8 +122,14 @@ export function initSettings(window: any): void {
 
   showKey();
   showFolder();
+  showModels();
   void showStatus();
   void showSpending();
-  // The spending depends on the day on which the budget starts over.
-  window.addEventListener("unload", prefs.observe(() => void showSpending()), { once: true });
+  window.addEventListener("unload", onModelsChange(showModels), { once: true });
+  const stopObserving = prefs.observe(() => {
+    // It depends on the day on which the budget starts over.
+    void showSpending();
+    refreshModels();
+  });
+  window.addEventListener("unload", stopObserving, { once: true });
 }

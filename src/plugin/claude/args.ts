@@ -135,6 +135,19 @@ export function buildControlArgs(sessionId: string): string[] {
   return [...STREAMING, "--resume", sessionId, ...NO_TOOLS, ...NO_PROMPTS];
 }
 
+/**
+ * A process that only says which models there are. The user's settings can change
+ * that, so it loads them if the questions do, but not their hooks and MCP servers.
+ * The chat works without the answer, so these flags are not among the required ones.
+ */
+export function buildModelListArgs(customizations: boolean): string[] {
+  return [
+    ...STREAMING,
+    "--no-session-persistence",
+    ...(customizations ? ["--strict-mcp-config", "--settings", '{"disableAllHooks":true}'] : NO_CUSTOMIZATIONS),
+  ];
+}
+
 const KEPT_VARIABLES = new Set([
   "CLAUDE_CONFIG_DIR",
   "CLAUDE_CODE_GIT_BASH_PATH",

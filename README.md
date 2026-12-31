@@ -57,7 +57,9 @@ The title at the top of the chat opens the list of conversations about the paper
 
 To translate something, select it and click **Translate**. The translation appears below the button and is gone when you close it. It goes into the first language of Zotero or your system that is not English, or into another one that you enter in the settings.
 
-Below the question field you can choose the model and effort for each conversation. In the settings you can choose the defaults, add your own instructions, change the one-click questions, and let Claude search the web.
+Below the question field you can choose the model and effort for each conversation. The menu shows the exact version of each model, such as *Opus 5.6*, and which one *Default* stands for. The plugin gets them from Claude Code, so they stay correct when Claude Code updates itself.
+
+In the settings you can choose the defaults, which can also be older versions. You can add your own instructions, change the one-click questions, and let Claude search the web.
 
 With the first question of each conversation, the plugin sends the text of the whole paper. Long documents (over about 35,000 tokens) are sent as the pages around your selection, and Claude can search the rest in a text file. The settings let you send less.
 
@@ -147,7 +149,7 @@ The plugin stops using the key when it reaches your monthly budget, which is $10
 
 - Claude Code deletes sessions after 30 days by default. This does not touch your conversations, which the plugin keeps itself. When you go on with an old one, or with one from another computer, the plugin starts a new session and repeats the conversation to Claude, with the last four images.
 - Scanned papers without a text layer can only be discussed through images.
-- Three features rely on details of Claude Code and the Claude app that are not documented: the folder layout behind *No folder*, the `set_cwd` request that moves a session, and the link behind **Open in Claude app**. If an update breaks one of them, new conversations use a folder in Zotero's data directory, a moved conversation continues in a new session that is given the conversation so far, and **Copy terminal command** still works.
+- Four features rely on details of Claude Code and the Claude app that are not documented: the versions in the model menus, the folder layout behind *No folder*, the `set_cwd` request that moves a session, and the link behind **Open in Claude app**. If an update breaks one of them, the menus show the models without versions, new conversations use a folder in Zotero's data directory, a moved conversation continues in a new session that is given the conversation so far, and **Copy terminal command** still works.
 
 ## Development
 
@@ -170,7 +172,7 @@ To run the plugin from the build folder, create an [extension proxy file](https:
 | `addon` | Manifest, settings page, styles and icons |
 | `test/unit` | Tests for everything that works without Zotero |
 
-Each question starts one `claude -p` process, which gets the question as JSON and streams the answer back. Follow-up questions resume the same session. The tools for the library come from an MCP server in the plugin. Translations and combined notes are requests without tools or a session.
+Each question starts one `claude -p` process, which gets the question as JSON and streams the answer back. Follow-up questions resume the same session. The tools for the library come from an MCP server in the plugin. Translations and combined notes are requests without tools or a session. For the model menus, a short process without a question asks Claude Code which models there are.
 
 ### Releases
 

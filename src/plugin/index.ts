@@ -2,6 +2,7 @@
 
 import { loadLedger } from "./billing/ledger.ts";
 import { stopToolServer } from "./claude/mcp-server.ts";
+import { loadModels } from "./claude/models.ts";
 import { killAll } from "./claude/process.ts";
 import { stopAll } from "./conversations/service.ts";
 import { log, logError } from "./env.ts";
@@ -19,6 +20,7 @@ export async function startup({ version, rootURI }: { version: string; rootURI: 
   registerNoteLinks();
   await registerSettings(rootURI);
   loadLedger().catch(logError);
+  loadModels().catch(logError);
   startSync();
   guardUpdates();
   // settings.xhtml has no other way to reach the plugin.

@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ChatActions, ChatState } from "../shared/host.ts";
 import type { UsageWindow } from "../shared/types.ts";
 import { Attachments } from "./attachments.tsx";
-import { capitalize, dollars, formatResetTime, modelName, percent } from "../shared/format.ts";
+import { capitalize, dollars, formatResetTime, percent } from "../shared/format.ts";
+import { defaultLabel, modelLabel, modelOptions } from "../shared/models.ts";
 import { Icon } from "./icons.tsx";
 import { Menu, MenuHeading, MenuItem } from "./menu.tsx";
 
@@ -131,35 +132,40 @@ function fitHeight(field: HTMLTextAreaElement): void {
   field.style.height = `${field.scrollHeight}px`;
 }
 
-const MODELS = ["", "fable", "opus", "sonnet", "haiku"];
 const EFFORTS = ["", "low", "medium", "high", "xhigh", "max"];
-
-function modelLabel(model: string): string {
-  return model.startsWith("claude-") ? modelName(model) : capitalize(model) || "Default model";
-}
 
 function effortLabel(effort: string): string {
   return effort === "xhigh" ? "Extra high" : capitalize(effort) || "Default effort";
 }
 
 function ModelMenu({ state, actions }: Props) {
-  const { model, effort } = state;
-  const models = MODELS.includes(model) ? MODELS : [...MODELS, model];
+  const { model, effort, models } = state;
+  // The settings have the older versions too. Here they would only be in the way.
+  const options = modelOptions(model, models).filter(({ value, isOlder }) => !isOlder || value === model);
   return (
     <Menu
       class="model-button"
       title="Model and effort"
+      onOpen={actions.refreshModels}
       label={
         <>
-          <span class="ellipsis">{[modelLabel(model), effort && effortLabel(effort)].filter(Boolean).join(" · ")}</span>
+          <span class="ellipsis">{[modelLabel(model, models), effort && effortLabel(effort)].filter(Boolean).join(" · ")}</span>
           <Icon name="chevron" size={12} />
         </>
       }
     >
       <MenuHeading>Model</MenuHeading>
-      {models.map((option) => (
-        <MenuItem key={option} checked={option === model} onSelect={() => actions.setModel(option)}>
-          {modelLabel(option)}
+      <MenuItem checked={!model} title={models?.defaultId} onSelect={() => actions.setModel("")}>
+        {defaultLabel("", models)}
+      </MenuItem>
+      {options.map(({ value, id, description }) => (
+        <MenuItem
+          key={value}
+          checked={value === model}
+          title={[description, id].filter(Boolean).join("\n")}
+          onSelect={() => actions.setModel(value)}
+        >
+          {modelLabel(value, models)}
         </MenuItem>
       ))}
       <MenuHeading>Effort</MenuHeading>

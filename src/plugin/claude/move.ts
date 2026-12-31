@@ -3,7 +3,7 @@
 import { dataDir } from "../env.ts";
 import { buildControlArgs } from "./args.ts";
 import type { Install } from "./install.ts";
-import { ClaudeProcess } from "./process.ts";
+import { sendRequests } from "./process.ts";
 
 const TIMEOUT_MS = 30_000;
 
@@ -18,31 +18,18 @@ const TIMEOUT_MS = 30_000;
  * records that confirmation in Claude Code's own list of trusted folders.
  */
 export async function moveSession(install: Install, sessionId: string, folder: string): Promise<string> {
-  const process = await ClaudeProcess.spawn({
-    executable: install.executable,
-    extraPath: install.extraPath,
-    args: buildControlArgs(sessionId),
-    // Not the session's own folder: it may have been deleted.
-    cwd: dataDir(),
-  });
-  const timer = setTimeout(() => process.kill(), TIMEOUT_MS);
-  try {
-    await process.write({
-      type: "control_request",
-      request_id: "move",
-      request: { subtype: "set_cwd", path: folder, trust_accepted: true, trusted_directory: folder },
-    });
-    for await (const message of process.messages()) {
-      if (message.type !== "control_response" || message.response?.request_id !== "move") continue;
-      const reply = message.response.response;
-      if (reply?.status === "ok") return reply.cwd ?? folder;
-      throw new Error(reply?.message ?? message.response.error ?? "Claude Code refused to move the session.");
-    }
-    const { stderr } = await process.exited;
-    throw new Error(stderr || "Claude Code did not answer the request to move the session.");
-  } finally {
-    await process.closeInput();
-    await process.exited;
-    clearTimeout(timer);
-  }
+  const [reply] = await sendRequests(
+    {
+      executable: install.executable,
+      extraPath: install.extraPath,
+      args: buildControlArgs(sessionId),
+      // Not the session's own folder: it may have been deleted.
+      cwd: dataDir(),
+    },
+    [{ subtype: "set_cwd", path: folder, trust_accepted: true, trusted_directory: folder }],
+    TIMEOUT_MS,
+  );
+  const { response, error } = reply!;
+  if (response?.status === "ok") return response.cwd ?? folder;
+  throw new Error(response?.message ?? error ?? "Claude Code refused to move the session.");
 }

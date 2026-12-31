@@ -25,6 +25,7 @@ export const prefs = {
   get budgetResetDay(): number {
     return Math.min(31, Math.max(1, get("billing.resetDay", 1)));
   },
+  /** Empty means Claude Code's default. */
   get model(): string {
     return get("model", "");
   },
@@ -74,8 +75,9 @@ export const prefs = {
   get translationLanguage(): string {
     return get("translation.language", "").trim();
   },
+  /** Empty means the plugin's default. */
   get translationModel(): string {
-    return get("translation.model", "sonnet").trim();
+    return get("translation.model", "").trim();
   },
   get markStyle(): MarkStyle {
     return get("marks", "highlight") as MarkStyle;

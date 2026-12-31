@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   buildControlArgs,
   buildEnvironment,
+  buildModelListArgs,
   buildOneShotArgs,
   buildTurnArgs,
   REQUIRED_FLAGS,
@@ -104,6 +105,19 @@ test("a request for one piece of text has no tools and leaves no session", () =>
   assert.equal(valueOf(args, "--model"), "sonnet");
   assert.equal(valueOf(args, "--effort"), "low");
   assert.equal(valueOf(args, "--max-budget-usd"), "2.00");
+});
+
+test("asking for the models runs nothing of the user, but respects their settings if questions do", () => {
+  const args = buildModelListArgs(false);
+  assert.equal(valueOf(args, "--setting-sources"), "");
+  assert.ok(!args.includes("--settings"));
+
+  const withSettings = buildModelListArgs(true);
+  assert.ok(!withSettings.includes("--setting-sources"));
+  assert.deepEqual(JSON.parse(valueOf(withSettings, "--settings")!), { disableAllHooks: true });
+  for (const list of [args, withSettings]) {
+    for (const flag of ["--strict-mcp-config", "--no-session-persistence"]) assert.ok(list.includes(flag), flag);
+  }
 });
 
 test("a control process has no tools", () => {

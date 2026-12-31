@@ -14,6 +14,7 @@ import type {
   TextAttachment,
   TurnError,
 } from "../../shared/types.ts";
+import { modelList, onModelsChange, refreshModels } from "../claude/models.ts";
 import { Run, toTurnError, usage } from "../claude/run.ts";
 import {
   ask,
@@ -128,6 +129,7 @@ export class ChatController implements ChatHost {
       recentFolders: prefs.trustedFolders,
       model: settings.model,
       effort: settings.effort,
+      models: modelList(),
       billingMode: prefs.billingMode,
       usage: usage(),
       quickPrompts: prefs.quickPrompts,
@@ -194,7 +196,9 @@ export class ChatController implements ChatHost {
         if (!this.conversation) this.next = { ...newConversationSettings(), ...this.nextOverrides };
         this.changed();
       }),
+      onModelsChange(() => this.changed()),
     ];
+    refreshModels();
   }
 
   /** What the user chose for the next conversation, on top of the defaults. */
@@ -509,6 +513,7 @@ export class ChatController implements ChatHost {
           const path = await chooseFolder(this.window, "Choose a Folder for This Conversation");
           if (path) await this.setLocation({ type: "folder", path });
         }),
+      refreshModels: () => refreshModels(),
       setModel: (model) => run(() => this.changeSettings({ model })),
       setEffort: (effort) => run(() => this.changeSettings({ effort })),
       setMarkStyle: prefs.setMarkStyle,

@@ -1,6 +1,7 @@
 // Turns conversations about a paper into one note under it.
 
 import type { Conversation, SavedItem } from "../../shared/types.ts";
+import { modelFor } from "../claude/models.ts";
 import { type Run, runOnce } from "../claude/run.ts";
 import { type EncodedImage, encodeImage } from "../images.ts";
 import { renderImage } from "../notes/conversation-note.ts";
@@ -43,7 +44,13 @@ export async function saveSummary(run: Run, request: SummaryRequest): Promise<Su
     if (data) images.set(id, encodeImage(data));
   }
   const { content, isComplete } = buildSummary({ details: document.details, conversations, names, images, wish });
-  const text = await runOnce(run, { systemPrompt: SUMMARY_PROMPT, content, model, effort, onText: onWriting });
+  const text = await runOnce(run, {
+    systemPrompt: SUMMARY_PROMPT,
+    content,
+    model: await modelFor(model),
+    effort,
+    onText: onWriting,
+  });
   if (run.stopped) return null;
   const { title, body } = splitTitle(text);
   if (!body) throw new Error("Claude has not written a note.");

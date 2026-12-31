@@ -1,5 +1,6 @@
 <!-- Settings page. Zotero loads it as a XUL fragment and connects every
-     `preference` attribute to the setting of that name. -->
+     `preference` attribute to the setting of that name. The plugin fills the
+     two lists of models. -->
 <vbox id="claude-reader-settings" onload="Zotero.ClaudeReader.initSettings(window)">
   <vbox class="main-section">
     <groupbox>
@@ -83,13 +84,7 @@
       </hbox>
       <hbox align="center">
         <label value="Model:" control="claude-reader-model" />
-        <html:input
-          id="claude-reader-model"
-          type="text"
-          placeholder="Claude Code's default"
-          title="fable, opus, sonnet, haiku or a full model name"
-          preference="extensions.claude-reader.model"
-        />
+        <menulist id="claude-reader-model" preference="extensions.claude-reader.model" native="true" />
         <label value="Effort:" control="claude-reader-effort" />
         <menulist id="claude-reader-effort" preference="extensions.claude-reader.effort" native="true">
           <menupopup>
@@ -172,12 +167,10 @@
           preference="extensions.claude-reader.translation.language"
         />
         <label value="Model:" control="claude-reader-translation-model" />
-        <html:input
+        <menulist
           id="claude-reader-translation-model"
-          type="text"
-          placeholder="sonnet"
-          title="fable, opus, sonnet, haiku or a full model name"
           preference="extensions.claude-reader.translation.model"
+          native="true"
         />
       </hbox>
       <html:p>

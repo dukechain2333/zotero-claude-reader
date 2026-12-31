@@ -36,6 +36,8 @@ export class TurnReducer {
   blocks: Block[] = [];
   activity = "Starting Claude Code…";
   model?: string;
+  /** The version of Claude Code. */
+  version?: string;
   limits?: PlanLimits;
   result?: TurnResult;
   /** True once Claude has produced anything the user can see. */
@@ -88,6 +90,7 @@ export class TurnReducer {
     switch (event.subtype) {
       case "init":
         this.model = event.model;
+        this.version = event.claude_code_version;
         return this.setActivity("Thinking…");
       case "api_retry": {
         const reset = event.usage_limit?.resets_at;

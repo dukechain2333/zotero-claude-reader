@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { TurnReducer } from "../../src/plugin/claude/events.ts";
 import type { Credential } from "../../src/shared/types.ts";
 
-const init = { type: "system", subtype: "init", model: "claude-haiku-5-5" };
+const init = { type: "system", subtype: "init", model: "claude-haiku-5-5", claude_code_version: "2.1.358" };
 const stream = (event: object) => ({ type: "stream_event", event });
 const delta = (text: string) => stream({ type: "content_block_delta", delta: { type: "text_delta", text } });
 const assistant = (...content: object[]) => ({ type: "assistant", message: { model: "claude-haiku-5-5", content } });
@@ -27,6 +27,7 @@ test("streamed text is visible before the message is complete", () => {
   assert.deepEqual(reducer.visibleBlocks(), [text("Hello world")]);
   assert.deepEqual(reducer.blocks, []);
   assert.equal(reducer.model, "claude-haiku-5-5");
+  assert.equal(reducer.version, "2.1.358");
   assert.equal(reducer.hasOutput, true);
 });
 

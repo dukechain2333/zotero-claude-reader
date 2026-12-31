@@ -15,10 +15,11 @@ export interface MenuProps {
   /** Which edge of the button the menu lines up with. */
   align?: "left" | "right";
   disabled?: boolean;
+  onOpen?(): void;
   children: ComponentChildren;
 }
 
-export function Menu({ label, title, align = "left", disabled, children, ...props }: MenuProps) {
+export function Menu({ label, title, align = "left", disabled, onOpen, children, ...props }: MenuProps) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -79,7 +80,10 @@ export function Menu({ label, title, align = "left", disabled, children, ...prop
         popover="auto"
         onBeforeToggle={(event) => {
           const opens = event.newState === "open";
-          if (opens) place();
+          if (opens) {
+            place();
+            onOpen?.();
+          }
           setOpen(opens);
         }}
         onKeyDown={moveFocus}

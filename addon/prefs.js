@@ -5,6 +5,7 @@ pref("extensions.claude-reader.executable", "");
 pref("extensions.claude-reader.billing.mode", "api-first");
 pref("extensions.claude-reader.billing.monthlyBudget", 100);
 pref("extensions.claude-reader.billing.resetDay", 1);
+// fable | opus | sonnet | haiku, or a full name such as claude-opus-5-6. Empty: Claude Code's default.
 pref("extensions.claude-reader.model", "");
 pref("extensions.claude-reader.effort", "");
 // full | nearby | selection
