@@ -1,6 +1,7 @@
 import { folderName, relativeTime } from "../shared/format.ts";
 import type { ChatActions, ChatState } from "../shared/host.ts";
-import type { MarkStyle } from "../shared/types.ts";
+import type { ConversationSummary, MarkStyle, Place } from "../shared/types.ts";
+import { describePlace } from "./attachments.tsx";
 import { thenFocus } from "./composer.tsx";
 import { Icon } from "./icons.tsx";
 import { Menu, MenuHeading, MenuItem, MenuSeparator } from "./menu.tsx";
@@ -30,16 +31,13 @@ export function Header({ state, actions, onSaveAsNote, onClose }: HeaderProps) {
         }
       >
         <MenuHeading>Conversations about this paper</MenuHeading>
-        {conversations.map(({ id, title, updatedAt, running }) => (
-          <MenuItem
-            key={id}
-            checked={id === conversation?.id}
-            detail={running ? "answering…" : relativeTime(updatedAt)}
-            title={title}
-            onSelect={() => actions.openConversation(id)}
-          >
-            {title}
-          </MenuItem>
+        {conversations.map((summary) => (
+          <ConversationItems
+            key={summary.id}
+            summary={summary}
+            isOpen={summary.id === conversation?.id}
+            actions={actions}
+          />
         ))}
         {!conversations.length && <div class="menu-empty">None yet</div>}
       </Menu>
@@ -73,6 +71,44 @@ export function Header({ state, actions, onSaveAsNote, onClose }: HeaderProps) {
         </button>
       )}
     </header>
+  );
+}
+
+interface ConversationProps {
+  summary: ConversationSummary;
+  isOpen: boolean;
+  actions: ChatActions;
+}
+
+/** Choosing a conversation also shows the place in the document that it is about. */
+function ConversationItems({ summary: { id, title, updatedAt, running, places }, isOpen, actions }: ConversationProps) {
+  const [first, ...others] = places;
+  const single = others.length ? undefined : first;
+  const showPlace = ({ messageId, attachment }: Place) => {
+    actions.openConversation(id, messageId);
+    actions.showSource(attachment);
+  };
+  return (
+    <>
+      <MenuItem
+        checked={isOpen}
+        detail={running ? "answering…" : relativeTime(updatedAt)}
+        note={single && describePlace(single.attachment, title)}
+        title={title}
+        onSelect={() => {
+          actions.openConversation(id);
+          if (single) actions.showSource(single.attachment);
+        }}
+      >
+        {title}
+      </MenuItem>
+      {others.length > 0 &&
+        places.map((place) => (
+          <MenuItem key={place.attachment.id} nested title="Show in the document" onSelect={() => showPlace(place)}>
+            {describePlace(place.attachment)}
+          </MenuItem>
+        ))}
+    </>
   );
 }
 

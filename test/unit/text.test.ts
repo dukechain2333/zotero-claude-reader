@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dollars, folderName, formatResetTime, modelName, percent, relativeTime } from "../../src/shared/format.ts";
+import { dollars, folderName, formatResetTime, inQuotes, modelName, percent, relativeTime } from "../../src/shared/format.ts";
 import { parseQuickPrompts } from "../../src/shared/quick-prompts.ts";
 
 test("model names", () => {
@@ -22,6 +22,10 @@ test("folder names on every system", () => {
   assert.equal(folderName("/home/reader/Papers/"), "Papers");
   assert.equal(folderName("C:\\Users\\reader\\Papers"), "Papers");
   assert.equal(folderName("/"), "/");
+});
+
+test("titles that contain a quote", () => {
+  assert.equal(inQuotes("Explain: “where p is” and “q”"), "“Explain: ‘where p is’ and ‘q’”");
 });
 
 test("times", () => {

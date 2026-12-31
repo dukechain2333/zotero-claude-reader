@@ -1,7 +1,9 @@
 // Connects one chat panel with the reader it belongs to. Holds everything that
 // must survive a reload of the panel, such as the draft.
 
+import { inQuotes } from "../../shared/format.ts";
 import type { ChatActions, ChatHost, ChatState, NoteTask } from "../../shared/host.ts";
+import { placeOf, placesIn } from "../../shared/places.ts";
 import type {
   Attachment,
   Conversation,
@@ -42,6 +44,7 @@ import { type Capture, cancelCapture, capturePage, captureRegion } from "../read
 import { loadDocument, paperOf, shortCitation } from "../reader/document.ts";
 import { currentPageIndex, openFile, pageLabels, showSource } from "../reader/view.ts";
 import { chooseFolder, confirm, confirmFolder, promptText } from "./dialogs.ts";
+import { removeMark } from "./remove-mark.ts";
 import { openSettings } from "./settings.ts";
 
 const controllers = new WeakMap<object, ChatController>();
@@ -67,6 +70,8 @@ export class ChatController implements ChatHost {
   private attachment: any;
   private conversation: Conversation | null = null;
   private conversations: Conversation[] = [];
+  /** Where the user was when a selection started a new conversation. */
+  private previous: Conversation | null = null;
   private draftText = "";
   private draftAttachments: Attachment[] = [];
   /** Settings for a conversation that has no messages yet. */
@@ -108,8 +113,15 @@ export class ChatController implements ChatHost {
       canAttachPage: this.attachment.isPDFAttachment(),
       conversation,
       conversations: this.conversations
-        .map(({ id, title, updatedAt }) => ({ id, title, updatedAt, running: isRunning(id) }))
+        .map(({ id, title, updatedAt, messages }) => ({
+          id,
+          title,
+          updatedAt,
+          running: isRunning(id),
+          places: placesIn(messages),
+        }))
         .sort((a, b) => b.updatedAt - a.updatedAt),
+      previous: this.previous && { id: this.previous.id, title: this.previous.title },
       running: conversation !== null && isRunning(conversation.id),
       draft: { text: this.draftText, attachments: this.draftAttachments },
       location: settings.location,
@@ -154,11 +166,16 @@ export class ChatController implements ChatHost {
   }
 
   /** Shows a question, for example the one behind a mark in the document. */
-  async openAt(conversationId: string, messageId: string): Promise<void> {
+  async openAt(conversationId: string, messageId?: string): Promise<void> {
     await this.refreshList();
-    this.actions.openConversation(conversationId);
-    this.target = { messageId };
-    this.changed();
+    this.actions.openConversation(conversationId, messageId);
+  }
+
+  /** Removes a mark from the document, and what the user asked there if they want that. */
+  async removeMark(place: string): Promise<void> {
+    await this.refreshList();
+    await removeMark(this.window, this.conversations, place);
+    await this.refreshList();
   }
 
   // Internals
@@ -181,7 +198,7 @@ export class ChatController implements ChatHost {
   }
 
   /** What the user chose for the next conversation, on top of the defaults. */
-  private nextOverrides: Partial<ReturnType<typeof newConversationSettings>> = {};
+  private nextOverrides: Partial<Settings> = {};
 
   private changed(): void {
     for (const listener of this.listeners) listener();
@@ -189,9 +206,17 @@ export class ChatController implements ChatHost {
 
   private async loadConversations(): Promise<void> {
     await this.refreshList();
-    // Continue where the user left off.
-    this.conversation ??= this.conversations[0] ?? null;
+    const latest = this.conversations[0];
+    if (this.conversation || !latest) return;
+    // Continue where the user left off, unless they have selected something new in the meantime.
+    if (this.hasSelection) this.startAfter(latest);
+    else this.conversation = latest;
     this.changed();
+  }
+
+  /** Whether the draft is about a place in the document. */
+  private get hasSelection(): boolean {
+    return this.draftAttachments.some(({ source }) => source);
   }
 
   private async refreshList(): Promise<void> {
@@ -202,10 +227,15 @@ export class ChatController implements ChatHost {
     if (conversation && before.includes(conversation) && !this.conversations.includes(conversation)) {
       this.conversation = null;
     }
+    if (this.previous && before.includes(this.previous) && !this.conversations.includes(this.previous)) {
+      this.previous = null;
+    }
     this.changed();
   }
 
   private addAttachment(attachment: Attachment): void {
+    // A selection starts a new conversation. More of them can join it until the user asks.
+    if (attachment.source && this.conversation && !this.hasSelection) this.startAfter(this.conversation);
     this.draftAttachments = [...this.draftAttachments, attachment];
     this.changed();
     // The text is needed as soon as the user asks, so start reading it now.
@@ -226,6 +256,21 @@ export class ChatController implements ChatHost {
       height: image.height,
       ...(source ? { source } : {}),
     });
+  }
+
+  /** Clears the chat for a new conversation. It is created when the user asks. */
+  private startConversation(settings: Partial<Settings> = {}): void {
+    this.conversation = null;
+    this.previous = null;
+    this.nextOverrides = settings;
+    this.next = { ...newConversationSettings(), ...settings };
+    this.problem = null;
+  }
+
+  /** The same, but the user can go back to the conversation before it. */
+  private startAfter(conversation: Conversation): void {
+    this.startConversation({ model: conversation.model, effort: conversation.effort });
+    this.previous = conversation;
   }
 
   private createConversation(): Conversation {
@@ -250,6 +295,7 @@ export class ChatController implements ChatHost {
     if (!this.canAsk()) return;
 
     const conversation = (this.conversation ??= this.createConversation());
+    this.previous = null;
     const attachments = this.draftAttachments;
     this.draftText = "";
     this.draftAttachments = [];
@@ -377,6 +423,8 @@ export class ChatController implements ChatHost {
         run(async () => {
           const attachment = this.draftAttachments.find((candidate) => candidate.id === id);
           this.draftAttachments = this.draftAttachments.filter((candidate) => candidate.id !== id);
+          // Without the selection, there is no reason for a new conversation.
+          if (this.previous && !this.hasSelection) this.actions.openConversation(this.previous.id);
           this.changed();
           if (attachment?.kind === "image") await deleteImage(this.paper, id);
         }),
@@ -387,16 +435,20 @@ export class ChatController implements ChatHost {
         }),
       attachPage: () => run(() => this.attachPage(currentPageIndex(this.reader) ?? 0)),
       showSource: ({ source }) => run(() => source && this.show(source)),
+      removeMark: (attachment) =>
+        run(async () => {
+          const place = placeOf(attachment);
+          if (place) await this.removeMark(place);
+        }),
       goToPage: (pageIndex, attachmentKey) => run(() => this.show({ attachmentKey, pageIndex })),
       newConversation: () => {
-        this.conversation = null;
-        this.nextOverrides = {};
-        this.next = newConversationSettings();
-        this.problem = null;
+        this.startConversation();
         this.changed();
       },
-      openConversation: (id) => {
+      openConversation: (id, messageId) => {
         this.conversation = find(id) ?? this.conversation;
+        this.previous = null;
+        this.target = messageId ? { messageId } : null;
         this.problem = null;
         this.changed();
       },
@@ -416,14 +468,14 @@ export class ChatController implements ChatHost {
             ? confirm(
                 this.window,
                 "Move this conversation to the trash?",
-                `“${title}” goes to Zotero's trash together with its note, also on your other devices. ` +
+                `${inQuotes(title)} goes to Zotero's trash together with its note, also on your other devices. ` +
                   "Restore the note there to get the conversation back.",
                 "Move to Trash",
               )
             : confirm(
                 this.window,
                 "Delete this conversation?",
-                `“${title}” will be deleted from Zotero. This cannot be undone.\n\n` +
+                `${inQuotes(title)} will be deleted from Zotero. This cannot be undone.\n\n` +
                   "The session in Claude Code is not deleted. Claude Code removes old sessions by itself.",
                 "Delete",
               );
@@ -506,11 +558,23 @@ export class ChatController implements ChatHost {
     if (attachmentKey === this.attachment.key) return showSource(this.reader, source);
     const other = Zotero.Items.getByLibraryAndKey(this.paper.libraryID, attachmentKey);
     if (!other) throw new Error("This file is no longer in your library.");
-    await openFile(other.id, position ? { position } : { pageIndex });
+    const { conversation } = this;
+    const question = conversation?.messages.find(
+      (message) => message.role === "user" && message.attachments.some((attachment) => attachment.source === source),
+    );
+    const reader = await openFile(other.id, position ? { position } : { pageIndex });
+    // That file has a chat of its own. Let it show the same conversation.
+    if (conversation) await controllerFor(reader).openAt(conversation.id, question?.id);
   }
 }
 
-function newConversationSettings(): { location: Location; model: string; effort: string } {
+interface Settings {
+  location: Location;
+  model: string;
+  effort: string;
+}
+
+function newConversationSettings(): Settings {
   return {
     location: prefs.defaultFolder ? { type: "folder", path: prefs.defaultFolder } : { type: "none" },
     model: prefs.model,

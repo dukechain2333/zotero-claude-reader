@@ -1,6 +1,7 @@
 // Finds the places in a document that the user asked Claude about, and how to
 // draw them. Pure functions, covered by unit tests. mark-layer.ts does the drawing.
 
+import { markedPlace } from "../../shared/places.ts";
 import type { Conversation, UserMessage } from "../../shared/types.ts";
 
 export interface Mark {
@@ -10,6 +11,8 @@ export interface Mark {
   /** The question that was asked here. */
   messageId: string;
   question: string;
+  /** The same for all questions about this place. */
+  place: string;
   /** Position in the reader's own format. Null for a whole page. */
   position: any;
   pageIndex?: number;
@@ -32,11 +35,9 @@ export function marksOf(conversations: Conversation[], attachmentKey: string): M
   for (const { conversationId, message } of questions) {
     for (const attachment of message.attachments) {
       const { source } = attachment;
-      if (source?.attachmentKey !== attachmentKey) continue;
+      const place = markedPlace(attachment);
+      if (!place || source?.attachmentKey !== attachmentKey) continue;
       const kind = attachment.kind === "text" ? "text" : attachment.origin === "page" ? "page" : "region";
-      const position = kind === "page" ? null : source.position;
-      if (!position && kind !== "page") continue;
-      const place = position ? JSON.stringify(position) : `page ${source.pageIndex}`;
       // Move it to the end, so that it is drawn on top.
       marks.delete(place);
       marks.set(place, {
@@ -44,7 +45,8 @@ export function marksOf(conversations: Conversation[], attachmentKey: string): M
         conversationId,
         messageId: message.id,
         question: message.text || "Explain this.",
-        position,
+        place,
+        position: kind === "page" ? null : source.position,
         ...(source.pageIndex === undefined ? {} : { pageIndex: source.pageIndex }),
       });
     }

@@ -21,6 +21,8 @@ export interface SourceLocation {
   pageLabel?: string;
   /** Zotero reader position. Handed back to `reader.navigate()` untouched. */
   position?: unknown;
+  /** The user has removed the mark from the document. The position still says where it was. */
+  unmarked?: true;
 }
 
 export interface TextAttachment {
@@ -172,11 +174,21 @@ export interface Conversation {
   updatedAt: number;
 }
 
+/** A place in a document that a conversation is about. */
+export interface Place {
+  /** The question that was asked there. */
+  messageId: string;
+  /** What the user selected. */
+  attachment: Attachment;
+}
+
 export interface ConversationSummary {
   id: string;
   title: string;
   updatedAt: number;
   running: boolean;
+  /** In the order in which the user asked about them. */
+  places: Place[];
 }
 
 export interface UsageWindow {

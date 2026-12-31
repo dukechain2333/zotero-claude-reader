@@ -242,6 +242,21 @@ button:disabled {
   padding: 4px 8px;
 }
 
+/* A second line under the text */
+.menu-note {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.9em;
+}
+
+/* The places of a conversation that is about more than one */
+.menu-item.nested {
+  padding-block: 3px;
+  padding-inline-start: 26px;
+  color: var(--text-secondary);
+  font-size: 0.9em;
+}
+
 .menu-separator {
   margin: 4px 8px;
   border: 0;
@@ -614,6 +629,11 @@ details.tools > .tool:not(summary) {
   font-size: 0.9em;
 }
 
+.caption > .icon {
+  margin-inline-end: 4px;
+  vertical-align: -2px;
+}
+
 .attachment img {
   /* At most as wide as the card, as large as the image, and 130px tall. */
   width: min(100%, var(--width), 130px * var(--ratio));
@@ -639,8 +659,22 @@ details.tools > .tool:not(summary) {
 }
 
 /* Room for the remove button */
-.composer .attachment.text .attachment-body {
+.attachment.text:has(.remove-button) .attachment-body {
   padding-inline-end: 26px;
+}
+
+/* In a question that was sent, the button removes the mark in the document. */
+.question .remove-button {
+  opacity: 0;
+}
+
+.question:hover .remove-button,
+.question .remove-button:focus-visible {
+  opacity: 1;
+}
+
+.remove-button:hover {
+  border-color: var(--text-secondary);
 }
 
 /* Composer */

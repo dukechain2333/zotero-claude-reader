@@ -8,6 +8,7 @@
 
 import { modelName } from "../../shared/format.ts";
 import { answerParts, answerText, type Exchange } from "../../shared/messages.ts";
+import { placeIn } from "../../shared/places.ts";
 import { toolId } from "../../shared/tool-names.ts";
 import type {
   AssistantMessage,
@@ -20,6 +21,7 @@ import type {
   UserMessage,
 } from "../../shared/types.ts";
 import { DEFAULT_QUESTION, shorten } from "../conversations/prompt.ts";
+import type { Removals } from "../conversations/removals.ts";
 import { htmlToMarkdown } from "./html-markdown.ts";
 import { escapeHtml, link, markdownToHtml, newNote } from "./markdown-html.ts";
 
@@ -66,9 +68,11 @@ export function newConversationNote(title: string, part = 1): string {
   return newNote(fullTitle(title, part));
 }
 
+const HEADING = /<h1\b[^>]*>[\s\S]*?<\/h1>/;
+
 /** Changes the title, unless the user has taken the heading out of the note. */
 export function withTitle(note: string, title: string, part = 1): string {
-  return note.replace(/<h1\b[^>]*>[\s\S]*?<\/h1>/, () => heading(title, part));
+  return note.replace(HEADING, () => heading(title, part));
 }
 
 /** Reads the title of a conversation from its first note. Null if the heading is gone or has not changed. */
@@ -91,13 +95,18 @@ export function append(note: string, html: string): string {
 
 const endOf = (note: string) => /<\/div>\s*$/.exec(note)?.index ?? note.length;
 
-/** Do two versions of a note only differ in the answers that two devices have added? */
-export function haveSameText(note: string, other: string): boolean {
+/** Do two versions of a note only differ in what the plugin has added or removed on two devices? */
+export function haveSameText(first: string, second: string): boolean {
+  const [note, other] = withSameRemovals(first, second);
   return note.slice(0, newPart(note, other)) === other.slice(0, newPart(other, note));
 }
 
-/** Adds the answers that only the other version of a note has. The rest stays as it is in the first one. */
-export function mergeNotes(note: string, other: string): string {
+/**
+ * Adds the answers that only the second version of a note has, and removes what
+ * was removed there. The rest stays as it is in the first one.
+ */
+export function mergeNotes(first: string, second: string): string {
+  const [note, other] = withSameRemovals(first, second);
   const parts = [note.slice(newPart(note, other), endOf(note)), other.slice(newPart(other, note), endOf(other))];
   if (!parts[1]) return note;
   const time = (html: string) => Number(/\?time=(\d+)/.exec(html)?.[1] ?? 0);
@@ -114,12 +123,121 @@ function newPart(note: string, other: string): number {
   const markers = [...note.matchAll(MARKER)];
   let start = endOf(note);
   for (let i = markers.length - 1; i >= 0 && !known.has(markers[i]![2]!); i--) {
-    const end = markers[i]!.index;
-    const heading = note.lastIndexOf("<h2", end);
-    // The user can have removed the heading.
-    start = heading > (markers[i - 1]?.index ?? -1) ? heading : note.lastIndexOf("<p", end);
+    start = startOf(note, markers[i]!.index, markers[i - 1]?.index);
   }
   return start;
+}
+
+/** Where the exchange with a marker begins, given the marker of the one before it. */
+function startOf(note: string, marker: number, previous = -1): number {
+  const heading = note.lastIndexOf("<h2", marker);
+  // The user can have removed the heading.
+  return heading > previous ? heading : note.lastIndexOf("<p", marker);
+}
+
+// What the user has removed. It is in the note for the other devices: data of
+// quotes and images says that they have no mark in the document any more, and
+// the link above the first answer names the questions that are gone.
+
+/** The address of a link above an answer. */
+const LINK = new RegExp(String.raw`(?<=href=")${LINK_PREFIX}([\w-]+)/([\w-]+)(?:\?[^"]*)?`, "g");
+const REMOVED = /(?:&amp;|\?)removed=([\w,-]+)/;
+/** The data of a quote or an image. */
+const DATA = /(?<=data-annotation=")[^"]+/g;
+const UNMARKED = encodeURIComponent('"unmarked":true');
+
+export function removalsIn(note: string): Removals {
+  const links = [...note.matchAll(LINK)];
+  const questions = links.flatMap(([address]) => REMOVED.exec(address)?.[1]!.split(",") ?? []);
+  const marks = [...note.matchAll(DATA)].flatMap(({ 0: data, index }) => {
+    const questionId = data.includes(UNMARKED) && links.find((link) => link.index > index)?.[2];
+    const place = questionId && placeInData(data);
+    return questionId && place ? [{ questionId, place }] : [];
+  });
+  return { questions, marks };
+}
+
+/** Takes questions out of a note together with their answers, and writes down what else the user has removed. */
+export function removeFromNote(note: string, { questions, marks }: Removals): string {
+  const gone = [...new Set([...removalsIn(note).questions, ...questions])].sort();
+  const rest = withoutMarks(gone.reduce(withoutQuestion, note), marks);
+  let names = gone.join();
+  return rest.replace(LINK, (address) => {
+    const plain = address.replace(REMOVED, "");
+    if (!names) return plain;
+    const query = `${plain.includes("?") ? "&amp;" : "?"}removed=${names}`;
+    names = "";
+    return plain + query;
+  });
+}
+
+function withoutMarks(note: string, marks: Removals["marks"]): string {
+  if (!marks.length) return note;
+  const links = [...note.matchAll(LINK)];
+  return note.replace(DATA, (data: string, index: number) => {
+    if (data.includes(UNMARKED)) return data;
+    const question = links.find((link) => link.index > index)?.[2];
+    const place = placeInData(data);
+    const isMeant = marks.some((mark) => mark.questionId === question && mark.place === place);
+    return isMeant ? data.replace(/%7D$/, `%2C${UNMARKED}%7D`) : data;
+  });
+}
+
+/** Cuts an exchange out. It ends where the next one begins, or at a heading that the user has added. */
+function withoutQuestion(note: string, questionId: string): string {
+  const links = [...note.matchAll(LINK)];
+  const index = links.findIndex((link) => link[2] === questionId);
+  if (index < 0) return note;
+  const [previous = -1, marker = -1, next] = [index - 1, index, index + 1].map((at) => links[at]?.index);
+  const start = startOf(note, marker, previous);
+  const heading = note.slice(marker).search(/<h[12]\b/);
+  const end = Math.min(next ? startOf(note, next, marker) : endOf(note), heading < 0 ? Infinity : marker + heading);
+  const isWhole = start > previous && end > marker && isBalanced(note.slice(start, end));
+  const rest = isWhole
+    ? `${note.slice(0, start).trimEnd()}\n${note.slice(end).trimStart()}`
+    : // The user has moved things around. Their text stays, but it is not an answer any more.
+      note.slice(0, note.lastIndexOf("<a", marker)) + note.slice(note.indexOf("</a>", marker) + "</a>".length);
+  // The user can have copied the exchange.
+  return withoutQuestion(rest, questionId);
+}
+
+/** Does a piece of HTML close every element that it opens? */
+function isBalanced(html: string): boolean {
+  let depth = 0;
+  for (const [, slash, name] of html.matchAll(/<(\/?)([a-z][a-z0-9]*)\b(?:"[^"]*"|[^">])*>/gi)) {
+    if (/^(br|col|hr|img)$/i.test(name!)) continue;
+    depth += slash ? -1 : 1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** Brings two versions of a note to the same state, as far as the user has removed something from one of them. */
+function withSameRemovals(note: string, other: string): [string, string] {
+  const removals = [removalsIn(note), removalsIn(other)];
+  const all = {
+    questions: removals.flatMap(({ questions }) => questions),
+    marks: removals.flatMap(({ marks }) => marks),
+  };
+  const [one, two] = [removeFromNote(note, all), removeFromNote(other, all)];
+  // Most titles are about the first question. Without that one, the title of the other version is the better one.
+  const firstOf = (version: string) => questionsIn(version)[0]?.questionId;
+  if (firstOf(two) !== firstOf(other)) return [one, withHeadingOf(one, two)];
+  if (firstOf(one) !== firstOf(note)) return [withHeadingOf(two, one), two];
+  return [one, two];
+}
+
+function withHeadingOf(other: string, note: string): string {
+  const [title] = HEADING.exec(other) ?? [];
+  return title ? note.replace(HEADING, () => title) : note;
+}
+
+/** Is there nothing but the title in a note? */
+export function isEmptyNote(note: string): boolean {
+  return !note
+    .replace(HEADING, "")
+    .replace(/<(?!img\b)[^>]*>/g, "")
+    .trim();
 }
 
 /** A shorter version, for the rare exchange that is too long for a note. */
@@ -186,6 +304,9 @@ const paragraphs = (text: string) =>
     .map((part) => `<p>${lines(part)}</p>`)
     .join("\n");
 
+/** The editor cannot go to a page without a position on it. */
+const ANYWHERE = [[0, 0, 600, 800]];
+
 /** Where a selection comes from, in the form that the note editor uses to show it in the document. */
 function sourceData(source: SourceLocation, links: LibraryLinks, own: object = {}): string {
   const { attachmentKey, position, ...place } = source;
@@ -193,8 +314,7 @@ function sourceData(source: SourceLocation, links: LibraryLinks, own: object = {
     attachmentURI: links.fileURI(attachmentKey),
     color: QUOTE_COLOR,
     ...place,
-    // The editor cannot go to a page without a position on it.
-    position: position ?? { pageIndex: place.pageIndex ?? 0, rects: [[0, 0, 600, 800]] },
+    position: position ?? { pageIndex: place.pageIndex ?? 0, rects: ANYWHERE },
     ...own,
   };
   return escapeHtml(encodeURIComponent(JSON.stringify(data)));
@@ -367,7 +487,7 @@ function readSavedItem(node: Element): SavedItem | null {
 
 function readQuote(node: Element, newId: () => string): TextAttachment | null {
   const quote = node.querySelector("span.highlight");
-  const source = quote && readSource(quote).source;
+  const source = quote && readData(quote.getAttribute("data-annotation")).source;
   if (!source) return null;
   const comment = [...node.children].filter((child) => !child.contains(quote)).map(plainText);
   return {
@@ -380,9 +500,7 @@ function readQuote(node: Element, newId: () => string): TextAttachment | null {
 }
 
 function readImage(image: Element): ImageAttachment {
-  const { source, data } = readSource(image);
-  // The position of a page in a note only says which page it is.
-  if (data["origin"] === "page") delete source?.position;
+  const { source, data } = readData(image.getAttribute("data-annotation"));
   const size = (name: string) => Number(data[name]) || Math.round((Number(image.getAttribute(name)) || 1) * IMAGE_SCALE);
   return {
     // The copy in the note is the only one on this device.
@@ -395,9 +513,10 @@ function readImage(image: Element): ImageAttachment {
   };
 }
 
-function readSource(element: Element): { source?: SourceLocation; data: Record<string, any> } {
+/** Reads what the note editor keeps with a quote or an image. */
+function readData(text: string | null): { source?: SourceLocation; data: Record<string, any> } {
   try {
-    const data = JSON.parse(decodeURIComponent(element.getAttribute("data-annotation") ?? ""));
+    const data = JSON.parse(decodeURIComponent(text ?? ""));
     const attachmentKey = keyIn(data.attachmentURI);
     if (!attachmentKey) return { data };
     const pageIndex = data.pageIndex ?? data.position?.pageIndex;
@@ -405,12 +524,18 @@ function readSource(element: Element): { source?: SourceLocation; data: Record<s
       attachmentKey,
       ...(typeof pageIndex === "number" ? { pageIndex } : {}),
       ...(data.pageLabel ? { pageLabel: String(data.pageLabel) } : {}),
-      ...(data.position ? { position: data.position } : {}),
+      ...(data.position && String(data.position.rects) !== String(ANYWHERE) ? { position: data.position } : {}),
+      ...(data.unmarked ? { unmarked: true } : {}),
     };
     return { source, data };
   } catch {
     return { data: {} };
   }
+}
+
+function placeInData(text: string): string | null {
+  const { source, data } = readData(text);
+  return source ? placeIn(source, data["origin"] === "page") : null;
 }
 
 /** The key at the end of an item's address. */

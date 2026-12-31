@@ -23,6 +23,8 @@ export interface ChatState {
   /** Null while composing the first message of a new conversation. */
   conversation: Conversation | null;
   conversations: ConversationSummary[];
+  /** The conversation that was open until a selection started a new one. */
+  previous: { id: string; title: string } | null;
   running: boolean;
   draft: { text: string; attachments: Attachment[] };
   /** Where the current or the next new conversation lives. */
@@ -67,11 +69,15 @@ export interface ChatActions {
   /** Ends when the user has drawn a box or given up. */
   captureRegion(): Promise<void>;
   attachPage(): void;
+  /** Goes to the place in the document that a selection came from. */
   showSource(attachment: Attachment): void;
+  /** Removes the mark of a selection from the document, after asking what to do with the conversation. */
+  removeMark(attachment: Attachment): void;
   /** Goes to a page of the open file, or of another file of the paper. */
   goToPage(pageIndex: number, attachmentKey: string): void;
   newConversation(): void;
-  openConversation(id: string): void;
+  /** Shows a conversation, and scrolls to one of its questions if that is given. */
+  openConversation(id: string, messageId?: string): void;
   renameConversation(id: string): void;
   deleteConversation(id: string): void;
   setLocation(location: Location): void;

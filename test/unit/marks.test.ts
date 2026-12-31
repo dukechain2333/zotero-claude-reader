@@ -49,6 +49,13 @@ test("a place with several questions leads to the newest one", () => {
   }
 });
 
+test("a mark that the user has removed is not drawn", () => {
+  const removed: Attachment = { ...text, source: { ...text.source, unmarked: true } };
+  assert.deepEqual(marksOf([conversation("c", [question("q", [removed])])], "PDF1"), []);
+  const marks = marksOf([conversation("c", [question("q1", [removed])]), conversation("d", [question("q2", [text])])], "PDF1");
+  assert.deepEqual(marks.map(({ messageId }) => messageId), ["q2"], "a new question marks the place again");
+});
+
 test("pieces of a line are joined, lines are not", () => {
   const boxes: Box[] = [[0, 0, 40, 10], [41, 1, 60, 9], [0, 14, 50, 24]];
   assert.deepEqual(toLines(boxes), [[0, 0, 60, 10], [0, 14, 50, 24]]);

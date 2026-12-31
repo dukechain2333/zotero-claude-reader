@@ -1,20 +1,21 @@
 // Selections that belong to a question, in the composer and in sent messages.
 
 import { useContext, useEffect, useState } from "preact/hooks";
+import { markedPlace } from "../shared/places.ts";
 import type { Attachment, ImageAttachment, SourceLocation } from "../shared/types.ts";
 import { HostContext } from "./host-context.ts";
 import { Icon } from "./icons.tsx";
 
 const IMAGE_NAMES = {
   region: "Region",
-  page: "Page",
+  page: "Whole page",
   annotation: "Annotation",
   pasted: "Pasted image",
 };
 
 interface Props {
   attachments: Attachment[];
-  /** Shows a remove button on each attachment. */
+  /** Takes a selection out of the question that the user is writing. */
   onRemove?(id: string): void;
 }
 
@@ -31,15 +32,16 @@ export function Attachments({ attachments, onRemove }: Props) {
 
 function AttachmentCard({ attachment, onRemove }: { attachment: Attachment } & Pick<Props, "onRemove">) {
   const { actions } = useContext(HostContext);
-  const page = pageName(attachment.source);
+  const { source } = attachment;
+  const page = pageName(source);
   const caption = attachment.kind === "image" ? [IMAGE_NAMES[attachment.origin], page].filter(Boolean).join(" · ") : page;
   return (
     <div class={`attachment ${attachment.kind}`}>
       <button
         type="button"
         class="attachment-body"
-        title={attachment.source ? "Show in the document" : undefined}
-        disabled={!attachment.source}
+        title={source ? "Show in the document" : undefined}
+        disabled={!source}
         onClick={() => actions.showSource(attachment)}
       >
         {attachment.kind === "text" ? (
@@ -48,21 +50,36 @@ function AttachmentCard({ attachment, onRemove }: { attachment: Attachment } & P
           <Picture attachment={attachment} />
         )}
         {attachment.kind === "text" && attachment.comment && <span class="comment">{attachment.comment}</span>}
-        {caption && <span class="caption">{caption}</span>}
+        <span class="caption">
+          {source && <Icon name="locate" size={12} />}
+          {caption || "Show in the document"}
+        </span>
       </button>
-      {onRemove && (
-        <button
-          type="button"
-          class="remove-button"
-          title="Remove"
-          aria-label="Remove"
-          onClick={() => onRemove(attachment.id)}
-        >
-          <Icon name="close" size={12} />
-        </button>
+      {onRemove ? (
+        <RemoveButton title="Remove" onClick={() => onRemove(attachment.id)} />
+      ) : (
+        markedPlace(attachment) && (
+          <RemoveButton title="Remove the mark in the document…" onClick={() => actions.removeMark(attachment)} />
+        )
       )}
     </div>
   );
+}
+
+function RemoveButton({ title, onClick }: { title: string; onClick(): void }) {
+  return (
+    <button type="button" class="remove-button" title={title} aria-label={title} onClick={onClick}>
+      <Icon name="close" size={12} />
+    </button>
+  );
+}
+
+/** One line about a selection. It leaves out the quote if that is in the title next to it. */
+export function describePlace(attachment: Attachment, title = ""): string {
+  const quote = attachment.kind === "text" ? attachment.text.replace(/\s+/g, " ").trim() : "";
+  const name = attachment.kind === "image" ? IMAGE_NAMES[attachment.origin] : `“${quote.slice(0, 200)}”`;
+  const isInTitle = quote !== "" && title.includes(quote.slice(0, 40));
+  return [pageName(attachment.source), !isInTitle && name].filter(Boolean).join(" · ");
 }
 
 /** The address of an image. Undefined while it loads, and "" if it is missing. */

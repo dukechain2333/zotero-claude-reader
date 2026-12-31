@@ -83,7 +83,8 @@ export function Menu({ label, title, align = "left", disabled, children, ...prop
           setOpen(opens);
         }}
         onKeyDown={moveFocus}
-        onClick={() => popup.current!.hidePopover()}
+        // The chosen item may have replaced the whole page already.
+        onClick={() => popup.current?.hidePopover()}
       >
         {open && children}
       </div>
@@ -95,18 +96,22 @@ export interface MenuItemProps {
   /** Shows whether this is the current choice. Leave out for commands. */
   checked?: boolean;
   detail?: ComponentChildren;
+  /** A second line. */
+  note?: ComponentChildren;
   title?: string;
   danger?: boolean;
+  /** Belongs to the item above. */
+  nested?: boolean;
   disabled?: boolean;
   onSelect(): void;
   children: ComponentChildren;
 }
 
-export function MenuItem({ checked, detail, title, danger, disabled, onSelect, children }: MenuItemProps) {
+export function MenuItem({ checked, detail, note, title, danger, nested, disabled, onSelect, children }: MenuItemProps) {
   return (
     <button
       type="button"
-      class={danger ? "menu-item danger" : "menu-item"}
+      class={["menu-item", danger && "danger", nested && "nested"].filter(Boolean).join(" ")}
       role={checked === undefined ? "menuitem" : "menuitemradio"}
       aria-checked={checked}
       title={title}
@@ -114,7 +119,10 @@ export function MenuItem({ checked, detail, title, danger, disabled, onSelect, c
       onClick={onSelect}
     >
       {checked !== undefined && <span class="menu-check">{checked && <Icon name="check" size={12} />}</span>}
-      <span class="menu-text">{children}</span>
+      <span class="menu-text">
+        {children}
+        {note && <span class="menu-note ellipsis">{note}</span>}
+      </span>
       {detail && <span class="menu-detail">{detail}</span>}
     </button>
   );

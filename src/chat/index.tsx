@@ -2,6 +2,7 @@
 
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { inQuotes } from "../shared/format.ts";
 import type { ChatActions, ChatHost, ChatPage, ChatState } from "../shared/host.ts";
 import { PAPER_PROMPTS } from "../shared/quick-prompts.ts";
 import { Composer, focusComposer, thenFocus } from "./composer.tsx";
@@ -49,7 +50,7 @@ function App({ host, onClose }: { host: ChatHost; onClose?: () => void }) {
       {conversation?.messages.length ? (
         <Messages key={conversation.id} conversation={conversation} target={state.target} />
       ) : (
-        <Introduction actions={actions} hasDraft={state.draft.attachments.length > 0} />
+        <Introduction state={state} actions={actions} />
       )}
       {working && <p class="activity working">{working}</p>}
       {noteTask && <NoteProgress task={noteTask} onDismiss={actions.dismissNoteTask} />}
@@ -59,7 +60,23 @@ function App({ host, onClose }: { host: ChatHost; onClose?: () => void }) {
   );
 }
 
-function Introduction({ actions, hasDraft }: { actions: ChatActions; hasDraft: boolean }) {
+function Introduction({ state: { previous, draft }, actions }: { state: ChatState; actions: ChatActions }) {
+  // After a selection, while another conversation was open
+  if (previous) {
+    return (
+      <div class="introduction">
+        <p>Your question starts a new conversation about this selection.</p>
+        <button
+          type="button"
+          class="link ellipsis"
+          title={previous.title}
+          onClick={thenFocus(() => actions.openConversation(previous.id))}
+        >
+          Ask in {inQuotes(previous.title)} instead
+        </button>
+      </div>
+    );
+  }
   return (
     <div class="introduction">
       <p>
@@ -69,7 +86,7 @@ function Introduction({ actions, hasDraft }: { actions: ChatActions; hasDraft: b
         For figures, formulas and tables, capture a region with <Icon name="region" size={14} />.
       </p>
       {/* With a selection, the composer offers questions about that. */}
-      {!hasDraft && (
+      {!draft.attachments.length && (
         <div class="quick-prompts">
           {PAPER_PROMPTS.map(({ label, prompt }) => (
             <button key={label} type="button" class="chip" title={prompt} onClick={thenFocus(() => actions.send(prompt))}>

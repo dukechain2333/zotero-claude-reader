@@ -9,6 +9,17 @@ export function confirm(window: any, title: string, text: string, action: string
   return prompt.confirmEx(window, title, text, flags, action, null, null, null, {}) === 0;
 }
 
+/** Offers two ways to go on, of which the first one is the default. Null if the user cancels. */
+export function choose(window: any, title: string, text: string, first: string, second: string): 1 | 2 | null {
+  const { prompt } = Services;
+  const flags =
+    prompt.BUTTON_POS_0 * prompt.BUTTON_TITLE_IS_STRING +
+    prompt.BUTTON_POS_1 * prompt.BUTTON_TITLE_CANCEL +
+    prompt.BUTTON_POS_2 * prompt.BUTTON_TITLE_IS_STRING;
+  const button = prompt.confirmEx(window, title, text, flags, first, null, second, null, {});
+  return button === 0 ? 1 : button === 2 ? 2 : null;
+}
+
 export function promptText(window: any, title: string, label: string, value: string): string | null {
   const input = { value };
   return Services.prompt.prompt(window, title, label, input, null, {}) ? input.value.trim() : null;

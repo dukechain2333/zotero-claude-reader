@@ -11,7 +11,8 @@ This is an unofficial project. It is not affiliated with Anthropic or Zotero.
 - **Ask about text.** Select it and click **Ask Claude**, or get an explanation with one click.
 - **Ask about anything else.** Draw a box around any part of a page. The plugin renders it again at high resolution, so formulas and small print stay readable.
 - **Answers for papers.** LaTeX math, tables, and page references that take you to the page.
-- **See where you have asked.** The document shows a mark at each place with a conversation. It looks different from your own highlights, and a click on it opens the question.
+- **One conversation per place.** Select something new, and your question starts a new conversation about it. Choose a conversation from the list, and the document goes to its place.
+- **See where you have asked.** The document shows a mark at each place with a conversation. It looks different from your own highlights, and a click on it opens the question. You can remove a mark with or without its conversation.
 - **Conversations that stay.** Each one is kept as a Zotero note under the paper, so Zotero syncs it to your other computers. You can also go on in the Claude app or a terminal.
 - **Notes and pictures.** Let Claude bring several conversations together in one note, or ask it for a note or a drawing. They are saved under the paper too.
 - **Translate in place.** Select a passage and read the translation right there. It is not kept anywhere.
@@ -50,17 +51,24 @@ The Claude button at the right end of the tab bar opens and closes the chat. It 
 | Another image | Paste it into the question field |
 | The paper in general | Just type a question |
 
-You can collect several selections before you ask. Click one to go back to its place in the document. Enter sends the question and Shift+Enter starts a new line.
+A question about a new selection starts a new conversation. You can collect several selections before you ask, and they all go into the same question. To use the conversation that was open before, click **Ask in “…” instead**. Without a selection, you go on in the open conversation, or click **+** for a new one. Enter sends the question and Shift+Enter starts a new line.
+
+The title at the top of the chat opens the list of conversations about the paper. Choose one, and the document goes to the place that it is about. A conversation about several places has an entry for each of them. You can also click a selection in the chat to go back to its place.
 
 To translate something, select it and click **Translate**. The translation appears below the button and is gone when you close it. It goes into the first language of Zotero or your system that is not English, or into another one that you enter in the settings.
 
 Below the question field you can choose the model and effort for each conversation. In the settings you can choose the defaults, add your own instructions, change the one-click questions, and let Claude search the web.
 
-With the first question, the plugin sends the text of the whole paper. Long documents (over about 35,000 tokens) are sent as the pages around your selection, and Claude can search the rest in a text file. The settings let you send less.
+With the first question of each conversation, the plugin sends the text of the whole paper. Long documents (over about 35,000 tokens) are sent as the pages around your selection, and Claude can search the rest in a text file. The settings let you send less.
 
 ### Marks
 
 Places you have asked about get a mark in the color of the Claude button: a highlight with a dashed line, and a speech bubble next to it. Click the bubble to open the question. In the **⋯** menu you can change the marks to boxes, or turn them off. They are not Zotero annotations, so they do not show up in your annotation list, in exports, or in Zotero on a phone.
+
+To remove a mark, right-click it and choose **Remove Claude Mark…**, or point at the question in the chat and click the × on its selection. Then choose what happens to the conversation:
+
+- **Remove Mark Only** keeps it. You can still go to the place from the list.
+- **Delete Conversation Too** moves the conversation and its note to Zotero's trash. If the conversation is also about other places, the plugin only deletes the questions that you asked at this one. You cannot get those back, but Claude still remembers them if you go on with the conversation.
 
 ### Notes and pictures
 
@@ -74,7 +82,8 @@ What Claude saves becomes a note or an image under the paper in your library, wi
 Each conversation is also a Zotero note under its paper, with the tag *Claude conversation*. If you use Zotero's syncing, you find your conversations on every computer that has the plugin, including the marks, and you can continue them there. Without the plugin, for example on a phone, you can still read the notes.
 
 - When you delete a conversation in the chat, its note goes to Zotero's trash. When you delete the note, the conversation goes too. Take it out of the trash to get both back.
-- You can add to a note and rearrange it. The plugin only adds new answers at the end. What you change in the text does not change the conversation, but a new title does.
+- When you remove a mark or delete a question, your other computers follow after the next sync, if they have version 0.3 or later.
+- You can add to a note and rearrange it. The plugin adds new answers at the end, and leaves the rest as it is unless you delete a question together with its mark. What you change in the text does not change the conversation, but a new title does.
 - If you go on with the same conversation on two computers before Zotero has synced it, the note gets the answers from both. Zotero only asks which version to keep if the text was also edited by hand, and even then no new answer is lost.
 - The text of notes syncs for free with every Zotero account. Captured images, and pictures by Claude, are files. They count toward your storage, and only sync if you have turned on file syncing.
 - Conversations about papers in group libraries stay on your computer, unless you allow notes there in the settings. All members of a group can read its notes.

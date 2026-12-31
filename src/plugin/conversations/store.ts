@@ -8,7 +8,7 @@
 // The plugin keeps its own copy because Claude Code deletes old sessions. The
 // notes in notes/sync.ts are for the user's other devices.
 
-import type { Conversation, PaperRef } from "../../shared/types.ts";
+import type { Conversation, Message, PaperRef } from "../../shared/types.ts";
 import { dataDir, logError, newId, readJSON, writeJSON } from "../env.ts";
 import { readNoteImage } from "../notes/library.ts";
 
@@ -100,6 +100,15 @@ export function loadConversations(paper: PaperRef): Promise<Map<string, Conversa
 export async function saveConversation(conversation: Conversation): Promise<void> {
   (await loadConversations(conversation.paper)).set(conversation.id, conversation);
   await writeJSON(conversationPath(conversation), conversation);
+}
+
+/** Saves other messages in place of the ones before, and deletes the images that only those had. */
+export async function replaceMessages(conversation: Conversation, messages: Message[]): Promise<void> {
+  const before = imagesOf(conversation);
+  conversation.messages = messages;
+  const used = new Set(imagesOf(conversation));
+  await saveConversation(conversation);
+  for (const id of before) if (!used.has(id)) await deleteImage(conversation.paper, id);
 }
 
 /** Takes over the conversations from when the paper had another key. */

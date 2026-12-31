@@ -8,6 +8,7 @@ const PATHS = {
   close: "m4 4 8 8M12 4l-8 8",
   copy: "M5.5 5.5h7v8h-7zM10.5 5.5v-3h-7v8h2",
   folder: "M2 4.5v7.5A1 1 0 0 0 3 13h10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H8L6.5 3.5H3a1 1 0 0 0-1 1Z",
+  locate: "M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM8 1.5V4M8 12v2.5M1.5 8H4M12 8h2.5",
   more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   note: "M3 2.5h10v7L9.5 13.5H3zM13 9.5H9.5v4M5.5 5.5h5M5.5 8h3",
   noteAdd: "M13 8V2.5H3v11h5M5.5 5.5h5M5.5 8h3M12 10v4.5M9.8 12.2h4.5",

@@ -123,6 +123,9 @@ const labelCache = new WeakMap<object, string[]>();
 
 /** Printed page labels by page index, or an empty list if they are just 1, 2, 3, … */
 export function pageLabels(reader: any): string[] {
+  const internal = reader._internalReader;
+  // A chat that is hidden can still belong to a document that is closed.
+  if (!internal || Components.utils.isDeadWrapper(internal)) return NO_LABELS;
   // Zotero replaces this list when it has finished reading the file.
   const source = fileView(reader)?._pageLabels;
   if (!source) return NO_LABELS;

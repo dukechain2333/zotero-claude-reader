@@ -7,6 +7,7 @@ import type {
   Block,
   Conversation,
   Location,
+  Message,
   SavedItem,
   UserMessage,
 } from "../../shared/types.ts";
@@ -20,7 +21,7 @@ import { Turn } from "../claude/turn.ts";
 import { errorMessage, logError, newId } from "../env.ts";
 import { type EncodedImage, encodeImage } from "../images.ts";
 import { languageName } from "../languages.ts";
-import { renameNotes, saveToNote } from "../notes/sync.ts";
+import { removeFrom, renameNotes, saveToNote } from "../notes/sync.ts";
 import { prefs } from "../prefs.ts";
 import { createScratchDir, ensureDir, isFolder } from "./locations.ts";
 import { paperTools } from "./paper-tools.ts";
@@ -334,6 +335,19 @@ export async function renameConversation(conversation: Conversation, title: stri
   await saveConversation(conversation);
   notifyChange(conversation.paper);
   await renameNotes(conversation);
+}
+
+/** Deletes some of the questions with their answers. Claude still remembers them if the conversation goes on. */
+export async function deleteQuestions(conversation: Conversation, ids: string[]): Promise<void> {
+  const titleOf = (messages: Message[]) => {
+    const first = messages.find((message) => message.role === "user");
+    return first && makeTitle(first.text, first.attachments, prefs.quickPrompts);
+  };
+  const before = titleOf(conversation.messages);
+  await removeFrom(conversation, { questions: ids, marks: [] });
+  // The title was about the first question, unless the user has chosen another one.
+  const title = titleOf(conversation.messages);
+  if (title && title !== before && conversation.title === before) await renameConversation(conversation, title);
 }
 
 /** Opens the conversation in Claude's desktop app. */

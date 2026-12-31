@@ -7,7 +7,7 @@ import { controllerFor } from "../ui/controller.ts";
 import { showChat } from "../ui/panel.ts";
 import { cancelCapture } from "./capture.ts";
 import { paperOf } from "./document.ts";
-import { removeMarks, showMarks } from "./mark-layer.ts";
+import { markAt, removeMarks, showMarks } from "./mark-layer.ts";
 import type { Mark } from "./marks.ts";
 import { openTranslation, showTranslation } from "./translation-popup.ts";
 import { activeView, clearSelection, currentPageIndex, pdfApplication, renderPageRegions, toPlain } from "./view.ts";
@@ -71,7 +71,8 @@ export function registerReaderHooks(): void {
     showMarks(reader, openMark);
   });
 
-  on("createViewContextMenu", ({ reader, append }) => {
+  on("createViewContextMenu", ({ reader, params, append }) => {
+    addMarkItems(reader, params, append);
     append({ label: "Ask Claude About a Region…", onCommand: () => askAboutRegion(reader) });
     if (!pdfApplication(activeView(reader))) return;
     append({
@@ -83,6 +84,7 @@ export function registerReaderHooks(): void {
   on("createAnnotationContextMenu", ({ reader, params, append }) => {
     const ids: string[] = toPlain(params.ids);
     append({ label: "Ask Claude", onCommand: () => run(reader, () => attachAnnotations(reader, ids)) });
+    addMarkItems(reader, params, append);
   });
 
   addToOpenReaders();
@@ -135,6 +137,23 @@ function createToolbarButton(doc: any, title: string, icon: string[], onClick: (
   button.append(createIcon(doc, icon));
   button.addEventListener("click", onClick);
   return button;
+}
+
+/** Menu items for the mark that the user has clicked on, if there is one. */
+function addMarkItems(reader: any, { x, y }: { x: number; y: number }, append: (...items: object[]) => void): void {
+  const mark = markAt(reader, x, y);
+  if (!mark) return;
+  append(
+    { label: "Open Claude Conversation", onCommand: () => openMark(reader, mark) },
+    {
+      label: "Remove Claude Mark…",
+      onCommand: () => {
+        controllerFor(reader)
+          .removeMark(mark.place)
+          .catch((error) => reportError(reader, error));
+      },
+    },
+  );
 }
 
 /** Shows the question behind a mark in the document. */

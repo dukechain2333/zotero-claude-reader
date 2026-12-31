@@ -2,14 +2,26 @@
 // Zotero annotations: they look different, and they never end up in the user's
 // annotation list, exports or notes.
 
-import type { PaperRef } from "../../shared/types.ts";
+import type { Message, PaperRef } from "../../shared/types.ts";
 import { onConversationsChange, paperId } from "../conversations/store.ts";
 import { logError } from "../env.ts";
 import { listConversations } from "../notes/sync.ts";
 import { prefs } from "../prefs.ts";
 import { paperOf } from "./document.ts";
 import { type Box, type Mark, marksOf, toBlocks, toLines } from "./marks.ts";
-import { allViews, boxesOf, isDark, onLayout, onNewView, onTap, pdfApplication, renderedPages, toPageBox } from "./view.ts";
+import {
+  allViews,
+  boxesOf,
+  frameRect,
+  getViews,
+  isDark,
+  onLayout,
+  onNewView,
+  onTap,
+  pdfApplication,
+  renderedPages,
+  toPageBox,
+} from "./view.ts";
 
 const LAYER_CLASS = "claude-reader-marks";
 const SVG = "http://www.w3.org/2000/svg";
@@ -58,6 +70,11 @@ export function showMarks(reader: any, onOpen: OnOpen): void {
 export function removeMarks(): void {
   for (const marker of markers.values()) marker.remove();
   markers.clear();
+}
+
+/** The mark at a point in the window of a reader. */
+export function markAt(reader: any, x: number, y: number): Mark | undefined {
+  return markers.get(reader)?.markAt(x, y);
 }
 
 const markers = new Map<any, ReaderMarks>();
@@ -121,7 +138,9 @@ class ReaderMarks {
 
   private async refresh(): Promise<void> {
     const conversations = await listConversations(this.paper);
-    const signature = conversations.map(({ id, messages }) => `${id}:${messages.length}`).join();
+    const signature = conversations
+      .map(({ messages }) => [...messages.map(({ id }) => id), countRemoved(messages)])
+      .join();
     if (signature === this.signature) return;
     this.signature = signature;
     this.marks = marksOf(conversations, this.attachment.key);
@@ -130,6 +149,15 @@ class ReaderMarks {
 
   private draw(): void {
     for (const layer of this.layers.values()) layer.draw(this.marks);
+  }
+
+  markAt(x: number, y: number): Mark | undefined {
+    for (const view of getViews(this.reader)) {
+      const { left, top, right, bottom } = frameRect(view);
+      const isInside = x >= left && x <= right && y >= top && y <= bottom;
+      if (isInside) return this.layers.get(view)?.markAt(x - left, y - top);
+    }
+    return undefined;
   }
 
   private stopListening(): void {
@@ -274,7 +302,8 @@ class ViewMarks {
 
   private fillBadge(badge: any, mark: Mark): void {
     const document = badge.ownerDocument;
-    badge.title = `Claude: ${mark.question.length > 300 ? `${mark.question.slice(0, 300)}…` : mark.question}`;
+    const question = mark.question.length > 300 ? `${mark.question.slice(0, 300)}…` : mark.question;
+    badge.title = `Claude: ${question}\n\nClick to open the conversation, right-click to remove the mark.`;
     badge.setAttribute("role", "button");
     const svg = document.createElementNS(SVG, "svg");
     svg.setAttribute("viewBox", "0 0 16 16");
@@ -296,16 +325,26 @@ class ViewMarks {
   }
 
   /** A click on marked text. The reader has made sure that it is not on a link or an annotation. */
-  private openAt({ clientX: x, clientY: y }: { clientX: number; clientY: number }): void {
-    let hit: Mark | undefined;
+  private openAt({ clientX, clientY }: { clientX: number; clientY: number }): void {
+    const mark = this.find(".fill, .box", clientX, clientY);
+    if (mark) this.onOpen(mark);
+  }
+
+  /** The mark at a point in the view. A marked page counts where there is no other mark. */
+  markAt(x: number, y: number): Mark | undefined {
+    return this.find(".badge", x, y) ?? this.find(".fill, .box", x, y) ?? this.find(".whole-page", x, y);
+  }
+
+  private find(selector: string, x: number, y: number): Mark | undefined {
+    let found: Mark | undefined;
     for (const { layer } of this.drawn.values()) {
-      for (const element of layer.querySelectorAll(".fill, .box")) {
+      for (const element of layer.querySelectorAll(selector)) {
         const { left, top, right, bottom } = element.getBoundingClientRect();
         // The newest one is on top.
-        if (x >= left && x <= right && y >= top && y <= bottom) hit = this.marks[Number(element.dataset.mark)];
+        if (x >= left && x <= right && y >= top && y <= bottom) found = this.marks[Number(element.dataset.mark)];
       }
     }
-    if (hit) this.onOpen(hit);
+    return found;
   }
 
   private addStyles(parent: any): void {
@@ -329,6 +368,11 @@ class ViewMarks {
     this.drawn.clear();
   }
 }
+
+const countRemoved = (messages: Message[]) =>
+  messages
+    .flatMap((message) => (message.role === "user" ? message.attachments : []))
+    .filter(({ source }) => source?.unmarked).length;
 
 function boxesOnPage({ position }: Mark, pageIndex: number): Box[] {
   if (!position) return [];

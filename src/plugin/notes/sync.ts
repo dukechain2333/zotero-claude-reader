@@ -3,9 +3,11 @@
 //
 // A note belongs to the user. The plugin only adds answers at its end, never
 // writes an answer twice, and does not take edits back into the conversation.
+// It only changes the rest when the user removes something with the plugin.
 
 import { answerParts, type Exchange, toExchanges } from "../../shared/messages.ts";
 import type { Conversation, Message, PaperRef } from "../../shared/types.ts";
+import { type Removals, withoutRemoved } from "../conversations/removals.ts";
 import {
   adoptConversations,
   deleteConversation,
@@ -13,6 +15,7 @@ import {
   notifyChange,
   paperId,
   papersChangedSince,
+  replaceMessages,
   saveConversation,
 } from "../conversations/store.ts";
 import { logError, newId } from "../env.ts";
@@ -25,9 +28,12 @@ import {
   changedTitle,
   CONVERSATION_TAG,
   isConversationNote,
+  isEmptyNote,
   newConversationNote,
   parseNote,
   questionsIn,
+  removalsIn,
+  removeFromNote,
   renderExchange,
   shortenExchange,
   withTitle,
@@ -138,8 +144,16 @@ async function readConversation(
 
   const conversation = local ?? emptyConversation(paper, id);
   const texts: string[] = kept.map((note) => note.getNote());
+  const removals = texts.map(removalsIn);
+  const removed = removals.flatMap(({ questions }) => questions);
+  const messages = withoutRemoved(conversation.messages, {
+    questions: removed,
+    marks: removals.flatMap(({ marks }) => marks),
+  });
+  const hasRemoved = messages !== conversation.messages;
+  if (hasRemoved) await replaceMessages(conversation, messages);
   const written = conversation.notes?.questions ?? [];
-  const known = new Set([...written, ...conversation.messages.map((message) => message.id)]);
+  const known = new Set([...written, ...removed, ...conversation.messages.map((message) => message.id)]);
   const questions = texts
     .flatMap(questionsIn)
     .filter(({ conversationId }) => conversationId === id)
@@ -147,13 +161,13 @@ async function readConversation(
   const link = { keys: kept.map(({ key }) => key), questions: [...new Set([...written, ...questions])] };
   const missing = new Set(questions.filter((question) => !known.has(question)));
   const title = changedTitle(texts[0]!, conversation.title, new DOMParser());
-  if (!missing.size && !title && JSON.stringify(link) === JSON.stringify(conversation.notes)) return false;
+  if (!missing.size && !title && JSON.stringify(link) === JSON.stringify(conversation.notes)) return hasRemoved;
 
   if (missing.size) {
     const exchanges = texts
       .flatMap((text) => parseNote(text, id, new DOMParser(), newId).exchanges)
       .filter(({ question }) => missing.delete(question.id));
-    if (!exchanges.length) return false;
+    if (!exchanges.length) return hasRemoved;
     conversation.messages = addExchanges(conversation.messages, exchanges);
     // Claude Code does not know these answers. The next question repeats the conversation to it.
     conversation.session = null;
@@ -287,12 +301,15 @@ async function addToNote(
   exchanges: AnsweredExchange[],
 ): Promise<void> {
   const keys = notesByKey(conversation).map(({ key }) => key);
+  // Every note says what the user has deleted before.
+  const deleted = { questions: deletedQuestions(conversation), marks: [] };
   const empty = newConversationNote(conversation.title, keys.length + 1);
+  const start = (images: Map<string, string>) => removeFromNote(render(conversation, empty, exchanges, images), deleted);
   // An image needs a note that it can belong to.
-  const note = existing ?? (await createNote(item, render(conversation, empty, exchanges, new Map()), CONVERSATION_TAG));
+  const note = existing ?? (await createNote(item, start(new Map()), CONVERSATION_TAG));
   const images = await copyImages(conversation.paper, exchanges.flatMap(imagesIn), note);
   if (existing || images.size) {
-    note.setNote(render(conversation, existing ? note.getNote() : empty, exchanges, images));
+    note.setNote(existing ? render(conversation, note.getNote(), exchanges, images) : start(images));
     await note.saveTx(saveOptions());
   }
   conversation.notes = {
@@ -306,12 +323,51 @@ async function addToNote(
 const imagesIn = ({ question }: AnsweredExchange): string[] =>
   question.attachments.filter(({ kind }) => kind === "image").map(({ id }) => id);
 
+/** Questions that were written to a note, and are not in the conversation any more. */
+function deletedQuestions({ messages, notes }: Conversation): string[] {
+  const left = new Set(messages.map(({ id }) => id));
+  return (notes?.questions ?? []).filter((id) => !left.has(id));
+}
+
+/** Changes the text of the notes that a conversation is in. Returns those that are different now. */
+async function changeNotes(
+  conversation: Conversation,
+  change: (note: string, part: number) => string,
+): Promise<any[]> {
+  const changed: any[] = [];
+  for (const [index, note] of notesByKey(conversation).entries()) {
+    if (note.deleted || !note.isEditable()) continue;
+    const before: string = note.getNote();
+    const after = change(before, index + 1);
+    if (after === before) continue;
+    note.setNote(after);
+    await note.saveTx(saveOptions());
+    changed.push(note);
+  }
+  return changed;
+}
+
 export async function renameNotes(conversation: Conversation): Promise<void> {
   await enqueue(conversation.paper, async () => {
-    for (const [index, note] of notesByKey(conversation).entries()) {
-      if (note.deleted || !note.isEditable()) continue;
-      note.setNote(withTitle(note.getNote(), conversation.title, index + 1));
-      await note.saveTx(saveOptions());
+    await changeNotes(conversation, (note, part) => withTitle(note, conversation.title, part));
+  });
+}
+
+/** Removes marks and questions from a conversation, here and on the user's other devices. */
+export async function removeFrom(conversation: Conversation, removals: Removals): Promise<void> {
+  await replaceMessages(conversation, withoutRemoved(conversation.messages, removals));
+  notifyChange(conversation.paper);
+  await enqueue(conversation.paper, async () => {
+    for (const note of await changeNotes(conversation, (text) => removeFromNote(text, removals))) {
+      if (!isEmptyNote(note.getNote())) {
+        await Zotero.Notes.deleteUnusedEmbeddedImages(note);
+        continue;
+      }
+      // The conversation goes on without this note. If there is no other one, the next answer creates it.
+      const { keys, questions } = conversation.notes!;
+      conversation.notes = { keys: keys.filter((key) => key !== note.key), questions };
+      await saveConversation(conversation);
+      await Zotero.Items.trashTx([note.id]);
     }
   });
 }
