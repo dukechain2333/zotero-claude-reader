@@ -1,6 +1,6 @@
 {
   "name": "zotero-claude-reader",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Ask Claude Code about the paper that you are reading in Zotero, find others, and keep your library in order.",
   "license": "MIT",

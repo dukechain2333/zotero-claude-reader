@@ -144,6 +144,7 @@ export abstract class ChatController implements ChatHost {
       working: this.working,
       papers: this.paperStatuses(),
       addTo: this.place.name,
+      canUseLibrary: prefs.libraryTools,
       canFindPapers: prefs.findPapers,
       hasLibraryAccess: libraryAddress() !== null,
     };

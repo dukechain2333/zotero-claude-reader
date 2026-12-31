@@ -50,9 +50,9 @@ export const prefs = {
   get approvals(): Approvals {
     return get("approvals", "changes") as Approvals;
   },
-  /** Whether Claude can look for papers that are not in the library. */
+  /** Whether Claude can look for papers that are not in the library. Without access to the library, it cannot. */
   get findPapers(): boolean {
-    return get("papers", true);
+    return prefs.libraryTools && get("papers", true);
   },
   /** How the user gets to the articles that their library has paid for, see institution/address.ts. */
   get libraryAddress(): string {

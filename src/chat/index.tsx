@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { inQuotes } from "../shared/format.ts";
 import type { ChatActions, ChatHost, ChatPage, ChatState } from "../shared/host.ts";
-import { LIBRARY_PROMPTS, PAPER_PROMPTS, SELECTION_PROMPTS } from "../shared/quick-prompts.ts";
+import { firstPrompts } from "../shared/quick-prompts.ts";
 import { Composer, focusComposer, thenFocus } from "./composer.tsx";
 import { Header } from "./header.tsx";
 import { HostContext, PapersContext } from "./host-context.ts";
@@ -70,23 +70,22 @@ function App({ host, onClose }: { host: ChatHost; onClose?: () => void }) {
 }
 
 function Introduction({ state, actions }: { state: ChatState; actions: ChatActions }) {
-  const { about, previous, draft, selection, canFindPapers } = state;
-  const Help = about === "library" ? LibraryHelp : DocumentHelp;
-  const aboutLibrary = selection.length ? SELECTION_PROMPTS : LIBRARY_PROMPTS;
-  const prompts = (about === "library" ? aboutLibrary : PAPER_PROMPTS).filter(
-    ({ needsSearch }) => canFindPapers || !needsSearch,
-  );
+  const { about, previous, draft, canUseLibrary } = state;
   return (
     <div class="introduction">
       {previous ? (
         <NewConversation title={previous.title} onReturn={() => actions.openConversation(previous.id)} />
+      ) : about === "paper" ? (
+        <DocumentHelp />
+      ) : canUseLibrary ? (
+        <LibraryHelp />
       ) : (
-        <Help />
+        <NoAccessHelp onOpenSettings={actions.openSettings} />
       )}
       {/* With a selection from the document, the composer offers questions about that. */}
       {!draft.attachments.length && (
         <div class="quick-prompts">
-          {prompts.map(({ label, prompt }) => (
+          {firstPrompts(state).map(({ label, prompt }) => (
             <button key={label} type="button" class="chip" title={prompt} onClick={thenFocus(() => actions.send(prompt))}>
               {label}
             </button>
@@ -127,6 +126,18 @@ function LibraryHelp() {
     <>
       <p>Ask Claude to find, compare or sort what is in your library, or to add more to it.</p>
       <p>What you select in Zotero goes along with your question.</p>
+    </>
+  );
+}
+
+/** Next to the library, when the user has turned off the access to it */
+function NoAccessHelp({ onOpenSettings }: { onOpenSettings(): void }) {
+  return (
+    <>
+      <p>Claude only knows what you select in Zotero, because its access to your library is turned off.</p>
+      <button type="button" class="link" onClick={onOpenSettings}>
+        Open Settings
+      </button>
     </>
   );
 }

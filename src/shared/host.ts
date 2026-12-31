@@ -63,6 +63,8 @@ export interface ChatState {
   papers: Record<string, PaperStatus>;
   /** Name of the place where a paper goes when the user adds it. */
   addTo: string;
+  /** Claude may look things up in the library and manage it. */
+  canUseLibrary: boolean;
   /** Claude may look for papers that are not in the library. */
   canFindPapers: boolean;
   /** The user has said in the settings how they get to the articles of their university's library. */

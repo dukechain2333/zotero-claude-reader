@@ -147,10 +147,14 @@
     <groupbox>
       <label><html:h2>Other Papers</html:h2></label>
       <checkbox
+        id="claude-reader-papers"
         label="Let Claude find papers that are not in your library"
         preference="extensions.claude-reader.papers"
         native="true"
       />
+      <html:p id="claude-reader-papers-off" class="claude-reader-indented">
+        This is off as long as Claude has no access to your library.
+      </html:p>
       <html:p class="claude-reader-indented">
         Claude looks for them with Crossref, arXiv, Europe PMC, OpenAlex, Semantic Scholar and OpenCitations. These
         services get the words that Claude searches for, but not your conversation.

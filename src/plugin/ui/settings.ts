@@ -95,6 +95,20 @@ export function initSettings(window: any): void {
     element("folder-clear").disabled = !prefs.defaultFolder;
   };
 
+  /** Grays out what has no effect without access to the library, or without the search for papers. */
+  const showAccess = () => {
+    const enable = (id: string, isEnabled: boolean) => {
+      element(id).disabled = !isEnabled;
+      const label = window.document.querySelector(`label[control="claude-reader-${id}"]`);
+      if (label) label.disabled = !isEnabled;
+    };
+    enable("approvals", prefs.libraryTools);
+    enable("papers", prefs.libraryTools);
+    element("papers-off").hidden = prefs.libraryTools;
+    enable("openalex-key", prefs.findPapers);
+    enable("semantic-scholar-key", prefs.findPapers);
+  };
+
   onClick("check", showStatus);
   element("executable").addEventListener("change", showStatus);
   onClick("key-save", async () => {
@@ -124,11 +138,13 @@ export function initSettings(window: any): void {
   initPaperSettings(window, element, onClick);
   showKey();
   showFolder();
+  showAccess();
   showModels();
   void showStatus();
   void showSpending();
   window.addEventListener("unload", onModelsChange(showModels), { once: true });
   const stopObserving = prefs.observe(() => {
+    showAccess();
     // It depends on the day on which the budget starts over.
     void showSpending();
     refreshModels();

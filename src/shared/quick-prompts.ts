@@ -1,3 +1,4 @@
+import type { ChatState } from "./host.ts";
 import type { QuickPrompt } from "./types.ts";
 
 export const DEFAULT_QUICK_PROMPTS = [
@@ -59,6 +60,15 @@ export const SELECTION_PROMPTS: QuickPrompt[] = [
     needsSearch: true,
   },
 ];
+
+type Situation = Pick<ChatState, "about" | "selection" | "canUseLibrary" | "canFindPapers">;
+
+/** The questions to start with that Claude can answer with the access that it has. */
+export function firstPrompts({ about, selection, canUseLibrary, canFindPapers }: Situation): QuickPrompt[] {
+  if (about === "library" && !canUseLibrary) return [];
+  const prompts = about === "paper" ? PAPER_PROMPTS : selection.length ? SELECTION_PROMPTS : LIBRARY_PROMPTS;
+  return prompts.filter(({ needsSearch }) => canFindPapers || !needsSearch);
+}
 
 /** Parses one "Label | Prompt" per line. A line without "|" is used as both. */
 export function parseQuickPrompts(text: string): QuickPrompt[] {

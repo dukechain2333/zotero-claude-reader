@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dollars, folderName, formatResetTime, inQuotes, modelName, percent, relativeTime } from "../../src/shared/format.ts";
-import { parseQuickPrompts } from "../../src/shared/quick-prompts.ts";
+import { firstPrompts, parseQuickPrompts } from "../../src/shared/quick-prompts.ts";
 
 test("model names", () => {
   assert.equal(modelName("claude-opus-5-6"), "Opus 5.6");
@@ -45,4 +45,18 @@ test("quick prompts, one per line", () => {
     { label: "Summarize", prompt: "Summarize" },
   ]);
   assert.equal(parseQuickPrompts("  ").length, 3);
+});
+
+test("the first questions are ones that Claude can answer with the access that it has", () => {
+  const everything = { about: "library" as const, selection: [], canUseLibrary: true, canFindPapers: true };
+  const nothing = { canUseLibrary: false, canFindPapers: false };
+  const labels = (changes: object) => firstPrompts({ ...everything, ...changes }).map(({ label }) => label);
+  assert.deepEqual(labels({}), ["Overview", "Check for problems", "What is missing"]);
+  assert.deepEqual(labels({ canFindPapers: false }), ["Overview", "Check for problems"]);
+  assert.deepEqual(labels(nothing), []);
+  assert.equal(labels({ about: "paper" }).includes("What to read next"), true);
+  assert.deepEqual(labels({ about: "paper", ...nothing }), ["Summary", "What is new", "Reading plan"]);
+  const selection = [{ libraryID: 1, key: "ABCD2345", title: "A paper" }];
+  assert.deepEqual(labels({ selection, canFindPapers: false }), ["Compare", "Sort in"]);
+  assert.deepEqual(labels({ selection, ...nothing }), []);
 });
