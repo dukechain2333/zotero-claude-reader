@@ -11,13 +11,14 @@ import type {
   TurnError,
   UserMessage,
 } from "../shared/types.ts";
-import { dollars, modelName } from "../shared/format.ts";
+import { dollars, inQuotes, modelName } from "../shared/format.ts";
 import { answerText, currentBlocks, toExchanges } from "../shared/messages.ts";
 import { toolId } from "../shared/tool-names.ts";
-import { Attachments, useImage } from "./attachments.tsx";
+import { Attachments, Selection, useImage } from "./attachments.tsx";
 import { HostContext } from "./host-context.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { Markdown } from "./markdown.tsx";
+import { PaperCards } from "./paper-cards.tsx";
 
 /** Where the user was in each conversation, for when they come back to it. */
 const positions = new Map<string, { newest: string | undefined; top: number }>();
@@ -29,9 +30,11 @@ let shownTarget: ChatState["target"] = null;
 interface MessagesProps {
   conversation: Conversation;
   target: ChatState["target"];
+  /** Claude cannot go on until the user has answered. */
+  isWaiting: boolean;
 }
 
-export function Messages({ conversation: { id, messages }, target }: MessagesProps) {
+export function Messages({ conversation: { id, messages }, target, isWaiting }: MessagesProps) {
   const exchanges = toExchanges(messages);
   const last = exchanges.at(-1);
   const newest = last?.question.id;
@@ -82,7 +85,7 @@ export function Messages({ conversation: { id, messages }, target }: MessagesPro
             <Question message={question} />
             {answer && (
               <FileContext attachmentKey={answer.attachmentKey}>
-                <Answer message={answer} isLast={question.id === newest} />
+                <Answer message={answer} isLast={question.id === newest} isWaiting={isWaiting && question.id === newest} />
               </FileContext>
             )}
           </section>
@@ -109,6 +112,7 @@ function scrollToTop(list: Element, element: Element | null): void {
 
 const Question = memo(({ message }: { message: UserMessage }) => (
   <div class="question">
+    <Selection items={message.selection ?? []} />
     <Attachments attachments={message.attachments} />
     {message.text && <div class="question-text">{message.text}</div>}
   </div>
@@ -121,7 +125,13 @@ function FileContext({ attachmentKey, children }: { attachmentKey?: string; chil
   return <HostContext.Provider value={{ ...context, attachmentKey, pageLabels: [] }}>{children}</HostContext.Provider>;
 }
 
-const Answer = memo(({ message, isLast }: { message: AssistantMessage; isLast: boolean }) => {
+interface AnswerProps {
+  message: AssistantMessage;
+  isLast: boolean;
+  isWaiting: boolean;
+}
+
+const Answer = memo(({ message, isLast, isWaiting }: AnswerProps) => {
   const { actions } = useContext(HostContext);
   const running = message.state === "running";
   const text = answerText(message);
@@ -130,14 +140,11 @@ const Answer = memo(({ message, isLast }: { message: AssistantMessage; isLast: b
       {message.notice && <p class="notice">{message.notice}</p>}
       {groupTools(message.blocks).map((block, index, { length }) => {
         if (Array.isArray(block)) return <Tools key={index} tools={block} open={running && index === length - 1} />;
-        return block.type === "text" ? (
-          <Markdown key={index} text={block.text} />
-        ) : (
-          // Not the key of the item: Claude can have replaced the picture since.
-          <SavedCard key={block.id} item={block.item} />
-        );
+        if (block.type === "text") return <Markdown key={index} text={block.text} />;
+        // Not the key of the item: Claude can have replaced the picture since.
+        return <Outcome key={block.id} tool={block} />;
       })}
-      {running && <p class="activity">{message.activity}</p>}
+      {running && <p class="activity">{isWaiting ? "Waiting for your answer below…" : message.activity}</p>}
       {message.state === "stopped" && <p class="notice">Stopped.</p>}
       {message.error && <ErrorCard error={message.error} canRetry={isLast} />}
       {!running && (
@@ -168,39 +175,103 @@ const TOOL_NAMES: Record<string, [running: string, done: string]> = {
   WebSearch: ["Searching the web for", "Searched the web for"],
   WebFetch: ["Opening", "Opened"],
   ToolSearch: ["Looking for tools", "Looked for tools"],
+  [toolId("read_notes")]: ["Reading your notes and highlights", "Read your notes and highlights"],
+  // The name of read_notes in older conversations
   [toolId("read_collection")]: ["Reading your notes and highlights", "Read your notes and highlights"],
   [toolId("save_note")]: ["Saving the note", "Saved the note"],
   [toolId("save_picture")]: ["Saving the picture", "Saved the picture"],
+  [toolId("browse_library")]: ["Looking through", "Looked through"],
+  [toolId("search_library")]: ["Searching your library:", "Searched your library:"],
+  [toolId("get_items")]: ["Looking at", "Looked at"],
+  [toolId("read_paper")]: ["Reading", "Read"],
+  [toolId("find_duplicates")]: ["Looking for duplicates", "Looked for duplicates"],
+  [toolId("export_items")]: ["Exporting", "Exported"],
+  [toolId("show_in_zotero")]: ["Showing in Zotero:", "Showed in Zotero:"],
+  [toolId("save_search")]: ["Saving the search", "Saved the search"],
+  [toolId("identify_files")]: ["Identifying", "Identified"],
+  [toolId("search_papers")]: ["Searching for papers:", "Searched for papers:"],
+  [toolId("related_papers")]: ["Looking for papers related to", "Looked for papers related to"],
+  [toolId("show_papers")]: ["Looking up papers", "Looked up papers"],
+  [toolId("get_pdfs")]: ["Looking for the PDF of", "Looked for the PDF of"],
+  [toolId("open_library_site")]: ["Looking in your university’s library for", "Looked in your university’s library for"],
+  // The details of all others are whole sentences, such as "Move 3 items to the trash".
 };
+const OTHER_TOOLS = toolId("");
+
+const PROBLEMS: Partial<Record<ToolBlock["state"], string>> = {
+  failed: "failed",
+  declined: "not allowed",
+  stopped: "stopped",
+};
+
+/** What a step does or did, in one line. */
+function describeTool({ name, detail, state }: ToolBlock): string {
+  const [running, done] = TOOL_NAMES[name] ?? (name.startsWith(OTHER_TOOLS) ? ["", ""] : [name, name]);
+  const action = state === "done" ? done : running;
+  const text =
+    (detail ? `${action} ${detail}` : action.replace(/:$/, "")).trim() ||
+    (state === "done" ? "Nothing to change" : "Working on your library");
+  return PROBLEMS[state] ? `${text} – ${PROBLEMS[state]}` : text;
+}
 
 type TextBlock = Extract<Block, { type: "text" }>;
 type ToolBlock = Extract<Block, { type: "tool" }>;
-type SavedBlock = ToolBlock & { item: SavedItem };
 
-/** Puts tools that follow each other into a list. What Claude has saved stands on its own. */
-function groupTools(blocks: Block[]): (TextBlock | SavedBlock | ToolBlock[])[] {
-  const groups: (TextBlock | SavedBlock | ToolBlock[])[] = [];
+/** Tools that change something in the library. */
+const CHANGES = new Set(
+  [
+    "update_items",
+    "edit_collections",
+    "edit_tags",
+    "trash_items",
+    "merge_items",
+    "save_search",
+    "rename_files",
+    "copy_items",
+  ].map(toolId),
+);
+/** A tool has no details if it has found that there was nothing to change. */
+const isChange = ({ name, detail }: ToolBlock): boolean => CHANGES.has(name) && detail !== "";
+
+/** Puts tools that follow each other into lists. What the user can use later stands on its own. */
+function groupTools(blocks: Block[]): (TextBlock | ToolBlock | ToolBlock[])[] {
+  const groups: (TextBlock | ToolBlock | ToolBlock[])[] = [];
   for (const block of currentBlocks(blocks)) {
     const last = groups.at(-1);
-    if (block.type === "text") groups.push(block);
-    else if (block.item) groups.push(block as SavedBlock);
-    else if (Array.isArray(last)) last.push(block);
+    if (block.type === "text" || block.item || block.papers) groups.push(block);
+    else if (Array.isArray(last) && isChange(last[0]!) === isChange(block)) last.push(block);
     else groups.push([block]);
   }
   return groups;
 }
 
-/** A note or a picture that is now under the paper. */
-export function SavedCard({ item: { key, kind, title }, remark }: { item: SavedItem; remark?: string }) {
-  const { actions } = useContext(HostContext);
+/** What a tool has saved, shown or added. */
+function Outcome({ tool }: { tool: ToolBlock }) {
+  const { item, papers = [], name } = tool;
+  if (item) return <SavedCard item={item} />;
   return (
-    <button type="button" class={`saved ${kind}`} title={`Open “${title}”`} onClick={() => actions.openItem(key)}>
+    <>
+      {name !== toolId("show_papers") && <Tools tools={[tool]} open />}
+      <PaperCards cards={papers} />
+    </>
+  );
+}
+
+/** A note or a picture that is now in the library. */
+export function SavedCard({ item, remark }: { item: SavedItem; remark?: string }) {
+  const { actions } = useContext(HostContext);
+  const { key, kind, title, place } = item;
+  const caption = [
+    kind === "image" ? "Picture" : "Note",
+    place ? `saved in ${inQuotes(place.name)}` : "saved under this paper",
+    remark,
+  ];
+  return (
+    <button type="button" class={`saved ${kind}`} title={`Open “${title}”`} onClick={() => actions.openItem(item)}>
       {kind === "image" ? <SavedPicture id={key} /> : <Icon name="note" size={18} />}
       <span class="saved-text">
         <span class="saved-title">{title}</span>
-        <span class="caption">
-          {[kind === "image" ? "Picture" : "Note", "saved under this paper", remark].filter(Boolean).join(" · ")}
-        </span>
+        <span class="caption">{caption.filter(Boolean).join(" · ")}</span>
       </span>
     </button>
   );
@@ -211,10 +282,10 @@ function SavedPicture({ id }: { id: string }) {
   return source === "" ? <span class="caption">The picture is missing</span> : <img src={source} alt="" draggable={false} />;
 }
 
-/** What Claude looked up. Several steps fold into one line as soon as the answer goes on. */
+/** What Claude looked up or changed. Several lookups fold into one line as soon as the answer goes on. */
 function Tools({ tools, open }: { tools: ToolBlock[]; open: boolean }) {
   const rows = tools.map((tool) => <Tool key={tool.id} tool={tool} />);
-  if (open || tools.length === 1) return <div class="tools">{rows}</div>;
+  if (open || tools.length === 1 || isChange(tools[0]!)) return <div class="tools">{rows}</div>;
   return (
     <details class="tools">
       <summary class="tool">
@@ -228,20 +299,23 @@ function Tools({ tools, open }: { tools: ToolBlock[]; open: boolean }) {
 
 const TOOL_ICONS: Record<string, IconName> = {
   Read: "page",
+  [toolId("read_paper")]: "page",
+  [toolId("read_notes")]: "note",
   [toolId("read_collection")]: "note",
   [toolId("save_note")]: "note",
   [toolId("save_picture")]: "note",
+  [toolId("browse_library")]: "library",
+  [toolId("get_items")]: "library",
+  [toolId("show_in_zotero")]: "library",
+  [toolId("export_items")]: "copy",
+  [toolId("add_papers")]: "plus",
 };
 
 function Tool({ tool }: { tool: ToolBlock }) {
-  const [running, done] = TOOL_NAMES[tool.name] ?? [tool.name, tool.name];
   return (
     <p class={`tool ${tool.state}`} title={tool.detail}>
-      <Icon name={TOOL_ICONS[tool.name] ?? "search"} size={12} />
-      <span class="ellipsis">
-        {tool.state === "done" ? done : running} {tool.detail}
-        {tool.state === "failed" && " – failed"}
-      </span>
+      <Icon name={TOOL_ICONS[tool.name] ?? (CHANGES.has(tool.name) ? "pencil" : "search")} size={12} />
+      <span class="ellipsis">{describeTool(tool)}</span>
     </p>
   );
 }

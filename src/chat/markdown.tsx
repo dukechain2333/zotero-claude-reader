@@ -8,6 +8,7 @@ import type { ComponentChildren, VNode } from "preact";
 import { memo } from "preact/compat";
 import { useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { HostContext } from "./host-context.ts";
+import { isSafeLink } from "../shared/links.ts";
 import { type MathToken, type PagesToken, tokenize } from "../shared/tokens.ts";
 
 export function Markdown({ text }: { text: string }) {
@@ -155,12 +156,14 @@ function inlineToken(token: Token): ComponentChildren {
 
 function Link({ url, children }: { url: string; children: ComponentChildren }) {
   const { actions } = useContext(HostContext);
-  if (!/^https?:\/\//i.test(url)) return <>{children}</>;
-  // Not a real link, so that nothing can open the URL inside this page.
+  if (!isSafeLink(url)) return <>{children}</>;
+  const open = () => actions.openLink(url);
+  // Without an address, so that nothing can open it inside this page. A button would not wrap like text.
+  const onKeyDown = ({ key }: KeyboardEvent) => key === "Enter" && open();
   return (
-    <button type="button" class="link" title={url} onClick={() => actions.openLink(url)}>
+    <a role="link" tabIndex={0} class="link" title={url} onClick={open} onKeyDown={onKeyDown}>
       {children}
-    </button>
+    </a>
   );
 }
 
@@ -169,7 +172,8 @@ function Pages({ token }: { token: PagesToken }) {
   return (
     <span class="pages">
       {token.parts.map(({ text, page }, index) => {
-        if (page === null) return text;
+        // In the chat about the library, no file is open.
+        if (page === null || !attachmentKey) return text;
         const label = pageLabels[page - 1];
         return (
           <button

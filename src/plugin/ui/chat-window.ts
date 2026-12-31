@@ -2,6 +2,7 @@
 
 import { CONTENT_URL } from "../env.ts";
 import { ChatFrame } from "./chat-frame.ts";
+import { controllerFor } from "./reader-controller.ts";
 
 const WINDOW_URL = `${CONTENT_URL}chat-window.xhtml`;
 
@@ -14,7 +15,7 @@ export async function showChatWindow(reader: any): Promise<void> {
     const window = reader._window.openDialog(WINDOW_URL, "", "chrome,resizable,dialog=no,width=460,height=760");
     await new Promise((resolve) => window.addEventListener("load", resolve, { once: true }));
     const chat = new ChatFrame(window.document.getElementById("chat"));
-    chat.show(reader);
+    chat.show(controllerFor(reader));
     entry = { window, chat };
     windows.set(reader, entry);
     window.addEventListener("unload", () => windows.delete(reader));

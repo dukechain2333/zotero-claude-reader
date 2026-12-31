@@ -1,16 +1,15 @@
 // The chat page in an iframe.
 
-import type { ChatPage } from "../../shared/host.ts";
+import type { ChatHost, ChatPage } from "../../shared/host.ts";
 import { CONTENT_URL } from "../env.ts";
-import { controllerFor } from "./controller.ts";
 
 const PAGE_URL = `${CONTENT_URL}chat.html`;
 
-/** An iframe with the chat page. It shows the chat of one reader at a time. */
+/** An iframe with the chat page. It shows one chat at a time. */
 export class ChatFrame {
   private frame: any;
   private onClose: (() => void) | undefined;
-  private reader: any = null;
+  private host: ChatHost | null = null;
   private page: ChatPage | null = null;
   private loaded = Promise.withResolvers<ChatPage>();
 
@@ -28,11 +27,10 @@ export class ChatFrame {
     );
   }
 
-  /** Shows the chat that belongs to a reader. */
-  show(reader: any): void {
-    if (this.reader === reader) return;
-    this.reader = reader;
-    if (this.page) this.page.mount(controllerFor(reader), this.onClose);
+  show(host: ChatHost): void {
+    if (this.host === host) return;
+    this.host = host;
+    if (this.page) this.page.mount(host, this.onClose);
     // The page is only loaded once somebody wants to see it.
     else if (!this.frame.hasAttribute("src")) this.frame.setAttribute("src", PAGE_URL);
   }
@@ -48,7 +46,7 @@ export class ChatFrame {
     this.page = page;
     // Follow the font size that the user chose in Zotero.
     Zotero.UIProperties.registerRoot(this.frame.contentDocument.getElementById("root"));
-    if (this.reader) page.mount(controllerFor(this.reader), this.onClose);
+    if (this.host) page.mount(this.host, this.onClose);
     this.loaded.resolve(page);
   }
 }

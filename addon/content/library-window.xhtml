@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<?xml-stylesheet href="chrome://global/skin/" type="text/css"?>
+<?xml-stylesheet href="chrome://claude-reader/content/library-window.css" type="text/css"?>
+<!-- Where the user signs in to the library. src/plugin/institution/window.ts fills it. -->
+<window
+  id="claude-reader-library"
+  title="Library"
+  windowtype="claude-reader:library"
+  xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+  xmlns:html="http://www.w3.org/1999/xhtml"
+>
+  <script>
+    /* Copy, paste and undo do not work in a window without these. */
+    Services.scriptloader.loadSubScript("chrome://global/content/globalOverlay.js", this);
+    Services.scriptloader.loadSubScript("chrome://zotero/content/editMenuOverlay.js", this);
+  </script>
+  <commandset id="mainCommandSet">
+    <command id="cmd_close" oncommand="window.close();" />
+  </commandset>
+  <keyset id="mainKeyset">
+    <key id="key_close" key="W" modifiers="accel" command="cmd_close" />
+    <key id="key_undo" key="Z" modifiers="accel" command="cmd_undo" />
+    <key id="key_redo" key="Z" modifiers="accel,shift" command="cmd_redo" />
+    <key id="key_cut" key="X" modifiers="accel" command="cmd_cut" />
+    <key id="key_copy" key="C" modifiers="accel" command="cmd_copy" />
+    <key id="key_paste" key="V" modifiers="accel" command="cmd_paste" />
+    <key id="key_selectAll" key="A" modifiers="accel" command="cmd_selectAll" />
+  </keyset>
+  <html:header>
+    <html:div id="bar">
+      <button id="back" label="Back" disabled="true" />
+      <button id="reload" label="Reload" />
+      <html:span id="address" />
+      <button id="external" label="Open in Browser" tooltiptext="Your browser has its own sign-in, so Zotero cannot use what you do there." />
+      <button id="done" label="Done" tooltiptext="Goes on even if this window has not noticed that you have signed in." />
+    </html:div>
+    <html:p id="explanation" />
+  </html:header>
+  <browser id="page" type="content" remote="false" maychangeremoteness="true" disableglobalhistory="true" />
+</window>

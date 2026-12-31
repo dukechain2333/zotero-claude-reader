@@ -7,8 +7,8 @@ import { papersWithNote } from "../notes/library.ts";
 import { listConversations } from "../notes/sync.ts";
 import { paperOf } from "../reader/document.ts";
 import { openFile } from "../reader/view.ts";
-import { controllerFor } from "./controller.ts";
 import { showChat } from "./panel.ts";
+import { controllerFor } from "./reader-controller.ts";
 
 const ADDRESS = LINK_PREFIX.slice(0, -1);
 

@@ -1,4 +1,5 @@
-import type { AssistantMessage, Block, Message, SavedItem, UserMessage } from "./types.ts";
+import { pageOfPaper } from "./links.ts";
+import type { AssistantMessage, Block, Message, PaperCard, SavedItem, UserMessage } from "./types.ts";
 
 /** One question with its answer. */
 export interface Exchange {
@@ -18,7 +19,53 @@ export function toExchanges(messages: Message[]): Exchange[] {
 
 /** The parts of an answer that are worth keeping, without the steps in between. */
 export function answerParts({ blocks }: AssistantMessage): (string | SavedItem)[] {
-  return currentBlocks(blocks).flatMap((block) => (block.type === "text" ? block.text.trim() || [] : (block.item ?? [])));
+  return currentBlocks(blocks).flatMap((block) => {
+    if (block.type === "text") return block.text.trim() || [];
+    return [...(block.papers?.length ? [listPapers(block.papers)] : []), ...(block.item ? [block.item] : [])];
+  });
+}
+
+/** Whether the user has put a web address into the conversation, in a question or with a selection. */
+export function hasGivenAddress(messages: Message[], address: string): boolean {
+  const name = address.replace(/^https?:\/\//i, "");
+  return messages.some((message) => {
+    if (message.role !== "user") return false;
+    const selections = message.attachments.map((attachment) => (attachment.kind === "text" ? attachment.text : ""));
+    return [message.text, ...selections].some((text) => text.includes(name));
+  });
+}
+
+/** The papers on all cards in a conversation. */
+export const shownPapers = (messages: Message[]): PaperCard[] =>
+  messages
+    .flatMap((message) => (message.role === "assistant" ? message.blocks : []))
+    .flatMap((block) => (block.type === "tool" && block.papers) || []);
+
+/** The cards that the user has seen, as Markdown. */
+function listPapers(papers: PaperCard[]): string {
+  return papers
+    .map(({ id, title, details, remark = "" }) => {
+      const url = pageOfPaper(id);
+      const name = escapeMarkdown(title);
+      const parts = [url ? `[${name}](<${url}>)` : name, escapeMarkdown(details), escapeMarkdown(remark)];
+      return `- ${parts.filter(Boolean).join(" — ")}`;
+    })
+    .join("\n");
+}
+
+/** Keeps the characters of a text that have a meaning in Markdown. */
+function escapeMarkdown(text: string): string {
+  // Brackets in pairs do no harm, but "\[x\]" would be a formula.
+  const alone = new Set<number>();
+  const open: number[] = [];
+  for (const { 0: bracket, index } of text.matchAll(/[[\]]/g)) {
+    if (bracket === "[") open.push(index);
+    else if (open.pop() === undefined) alone.add(index);
+  }
+  for (const index of open) alone.add(index);
+  return text.replace(/[\\[\]*_`$<]/g, (character, index: number) =>
+    /[[\]]/.test(character) && !alone.has(index) ? character : `\\${character}`,
+  );
 }
 
 /** Leaves out a picture that Claude has replaced later in the same answer. */

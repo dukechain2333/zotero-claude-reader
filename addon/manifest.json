@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Claude Reader",
   "version": "0.0.0",
-  "description": "Ask Claude Code about passages, formulas and figures without leaving the Zotero reader.",
+  "description": "Ask Claude Code about the paper that you are reading in Zotero, find others, and keep your library in order.",
   "author": "Claude Reader contributors",
   "homepage_url": "https://github.com/dukechain2333/zotero-claude-reader",
   "icons": {

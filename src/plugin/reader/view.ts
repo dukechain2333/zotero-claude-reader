@@ -3,6 +3,7 @@
 // Zotero that changes them has a small and known impact.
 
 import type { SourceLocation } from "../../shared/types.ts";
+import { mainWindow } from "../env.ts";
 import { MAX_EDGE, type RenderedImage } from "../images.ts";
 import type { Box } from "./marks.ts";
 
@@ -31,6 +32,8 @@ const NO_LABELS: string[] = [];
 export async function openFile(itemID: number, location?: object): Promise<any> {
   const isOpen = Zotero.Reader._readers.some((reader: any) => reader.itemID === itemID && !reader._isTabClosed);
   const options = { openInWindow: Zotero.Prefs.get("openReaderInNewWindow") };
+  // Zotero needs it even for a file in a window of its own.
+  await mainWindow();
   const opened = await Zotero.Reader.open(itemID, isOpen ? undefined : location, options);
   if (opened) {
     await opened._initPromise;

@@ -1,20 +1,13 @@
-// Keeps the Anthropic API key in Zotero's login manager, which encrypts it in
-// the profile. It never goes into preferences, logs or conversation files.
+// The user's Anthropic API key.
 
-const ORIGIN = "chrome://claude-reader";
-const REALM = "Claude Reader API key";
-const USERNAME = "anthropic-api-key";
+import { loadSecret, removeSecret, saveSecret } from "../secrets.ts";
 
-function find(): any {
-  return Services.logins
-    .findLogins(ORIGIN, null, REALM)
-    .find((login: any) => login.username === USERNAME);
-}
+const NAME = "anthropic-api-key";
 
 let isSaved: boolean | null = null;
 
 export function loadApiKey(): string | null {
-  const key: string | null = find()?.password || null;
+  const key = loadSecret(NAME);
   isSaved = key !== null;
   return key;
 }
@@ -25,17 +18,11 @@ export function hasApiKey(): boolean {
 }
 
 export async function saveApiKey(key: string): Promise<void> {
-  removeApiKey();
-  const login = Components.classes["@mozilla.org/login-manager/loginInfo;1"].createInstance(
-    Components.interfaces.nsILoginInfo,
-  );
-  login.init(ORIGIN, null, REALM, USERNAME, key, "", "");
-  await Services.logins.addLoginAsync(login);
+  await saveSecret(NAME, key);
   isSaved = true;
 }
 
 export function removeApiKey(): void {
-  const login = find();
-  if (login) Services.logins.removeLogin(login);
+  removeSecret(NAME);
   isSaved = false;
 }

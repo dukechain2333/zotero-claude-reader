@@ -1,5 +1,6 @@
 // Sends questions to Claude Code and keeps conversations up to date.
 
+import { hasGivenAddress } from "../../shared/messages.ts";
 import { toolId } from "../../shared/tool-names.ts";
 import type {
   AssistantMessage,
@@ -8,12 +9,13 @@ import type {
   Conversation,
   Location,
   Message,
-  SavedItem,
+  Session,
   UserMessage,
 } from "../../shared/types.ts";
 import { buildTurnArgs } from "../claude/args.ts";
 import { openInDesktopApp } from "../claude/desktop.ts";
 import { findInstall } from "../claude/install.ts";
+import type { Tool } from "../claude/mcp-protocol.ts";
 import { offerTools, type ToolOffer } from "../claude/mcp-server.ts";
 import { modelFor, modelList, refreshModels } from "../claude/models.ts";
 import { moveSession } from "../claude/move.ts";
@@ -22,38 +24,56 @@ import { Turn } from "../claude/turn.ts";
 import { errorMessage, logError, newId } from "../env.ts";
 import { type EncodedImage, encodeImage } from "../images.ts";
 import { languageName } from "../languages.ts";
+import { describeSelection, refOf } from "../library/read.ts";
+import { libraryTools } from "../library/tools.ts";
+import { itemOf } from "../notes/library.ts";
 import { removeFrom, renameNotes, saveToNote } from "../notes/sync.ts";
+import { noteTools } from "../notes/tools.ts";
+import { paperTools } from "../papers/tools.ts";
 import { prefs } from "../prefs.ts";
 import { createScratchDir, ensureDir, isFolder } from "./locations.ts";
-import { paperTools } from "./paper-tools.ts";
 import {
   buildContent,
   buildReplay,
   buildSystemPrompt,
+  type ContextPart,
   type DocumentText,
   makeTitle,
   recentImages,
   selectContext,
 } from "./prompt.ts";
+import { applyChange, DeclinedError, dropRequests, openAccess } from "./requests.ts";
 import { loadImage, notifyChange, saveConversation, textDir } from "./store.ts";
+import type { Place, ToolContext, ToolReport } from "./tools.ts";
 
 /** Save a running answer this often, so a crash loses little. */
 const SAVE_INTERVAL_MS = 5000;
 
-/** What the reader shows at the moment a question is asked. */
-export interface ReaderContext {
+/** What is on the screen at the moment a question is asked. */
+export type Scene = PaperScene | LibraryScene;
+
+interface AnyScene {
+  /** For example "Stein 1956". Goes in front of the session name in Claude Code. */
+  label: string;
+  /** Where Claude adds papers, unless the user wants something else. */
+  place: Place;
+}
+
+export interface PaperScene extends AnyScene {
+  about: "paper";
   /** Loads the text of the open document. */
   loadDocument(): Promise<DocumentText>;
   /** Page the user is looking at. Used when nothing is selected. */
   currentPage?: number;
-  /** For example "Stein 1956". Goes in front of the session name in Claude Code. */
-  citation: string;
 }
 
-export interface Question extends ReaderContext {
-  text: string;
-  attachments: Attachment[];
+export interface LibraryScene extends AnyScene {
+  about: "library";
+  /** Says which part of the library is open. */
+  view: string;
 }
+
+export type Question = Pick<UserMessage, "text" | "attachments" | "selection">;
 
 const active = new Map<string, Run>();
 
@@ -68,14 +88,15 @@ export function isAnswering(): boolean {
 
 export function stop(conversationId: string): void {
   active.get(conversationId)?.stop();
+  dropRequests(conversationId);
 }
 
 export function stopAll(): void {
-  for (const run of active.values()) run.stop();
+  for (const id of active.keys()) stop(id);
 }
 
 /** Asks a question. Resolves when the answer is complete, stopped or failed. */
-export async function ask(conversation: Conversation, question: Question): Promise<void> {
+export async function ask(conversation: Conversation, question: Question, scene: Scene): Promise<void> {
   if (active.has(conversation.id)) return;
   const earlier = conversation.messages;
   const now = Date.now();
@@ -84,6 +105,7 @@ export async function ask(conversation: Conversation, question: Question): Promi
     role: "user",
     text: question.text.trim(),
     attachments: question.attachments,
+    ...(question.selection?.length ? { selection: question.selection } : {}),
     createdAt: now,
   };
   const answer: AssistantMessage = {
@@ -91,11 +113,11 @@ export async function ask(conversation: Conversation, question: Question): Promi
     role: "assistant",
     blocks: [],
     state: "running",
-    activity: "Reading the paper…",
+    activity: scene.about === "paper" ? "Reading the paper…" : "Starting Claude Code…",
     createdAt: now,
   };
   conversation.messages = [...earlier, user, answer];
-  conversation.title ||= makeTitle(user.text, user.attachments, prefs.quickPrompts);
+  conversation.title ||= makeTitle(user, prefs.quickPrompts);
   conversation.updatedAt = now;
 
   const run = new Run();
@@ -119,7 +141,7 @@ export async function ask(conversation: Conversation, question: Question): Promi
     await saveConversation(conversation);
     await withAccount(run, async (account) => {
       update({ credential: account.credential, notice: account.notice });
-      const turn = () => runTurn(conversation, earlier, question, account, run, update);
+      const turn = () => runTurn({ conversation, earlier, question, scene, account, run, update });
       const attempt = await turn();
       if (attempt.result.error?.kind !== "session-missing" || attempt.reducer.hasOutput) return attempt;
       // Claude Code deletes old sessions. Start a new one and repeat the history.
@@ -131,8 +153,10 @@ export async function ask(conversation: Conversation, question: Question): Promi
   }
   if (run.stopped) outcome = { state: "stopped" };
   active.delete(conversation.id);
+  dropRequests(conversation.id);
   conversation.updatedAt = Date.now();
-  update({ ...outcome, activity: undefined, finishedAt: Date.now() });
+  const { blocks } = conversation.messages.find(({ id }) => id === answer.id) as AssistantMessage;
+  update({ ...outcome, blocks: blocks.map(endStep), activity: undefined, finishedAt: Date.now() });
   await saveConversation(conversation);
   try {
     await saveToNote(conversation);
@@ -143,23 +167,31 @@ export async function ask(conversation: Conversation, question: Question): Promi
   }
 }
 
+const endStep = (block: Block): Block =>
+  block.type === "tool" && block.state === "running" ? { ...block, state: "stopped" } : block;
+
 /** Asks the last question again, in place of the answer that failed or was stopped. */
-export async function retry(conversation: Conversation, context: ReaderContext): Promise<void> {
+export async function retry(conversation: Conversation, scene: Scene): Promise<void> {
   const index = conversation.messages.findLastIndex((message) => message.role === "user");
   const question = conversation.messages[index];
   if (question?.role !== "user" || active.has(conversation.id)) return;
   conversation.messages = conversation.messages.slice(0, index);
-  await ask(conversation, { ...context, text: question.text, attachments: question.attachments });
+  await ask(conversation, question, scene);
 }
 
-async function runTurn(
-  conversation: Conversation,
-  earlier: Conversation["messages"],
-  question: Question,
-  { install, credential, apiKey, maxBudgetUSD }: Account,
-  run: Run,
-  update: (changes: Partial<AssistantMessage>) => void,
-): Promise<Attempt> {
+interface TurnInput {
+  conversation: Conversation;
+  /** The messages before the question. */
+  earlier: Message[];
+  question: Question;
+  scene: Scene;
+  account: Account;
+  run: Run;
+  update(changes: Partial<AssistantMessage>): void;
+}
+
+async function runTurn({ conversation, earlier, question, scene, account, run, update }: TurnInput): Promise<Attempt> {
+  const { install, credential, apiKey, maxBudgetUSD } = account;
   const session = (conversation.session ??= {
     id: newId(),
     cwd: await workingDirectory(conversation),
@@ -170,41 +202,52 @@ async function runTurn(
   const isNew = !session.started;
   await prepareWorkingDirectory(conversation, session.cwd);
 
-  const document = await question.loadDocument();
-  update({ attachmentKey: document.attachmentKey });
-  const context = selectContext(
-    document,
-    question.attachments,
-    question.currentPage,
-    prefs.contextMode,
-    session.context[document.attachmentKey],
-  );
+  const reading = scene.about === "paper" ? await readDocument(scene, question, session) : null;
+  if (reading) update({ attachmentKey: reading.document.attachmentKey });
   const earlierImages = isNew ? recentImages(earlier) : [];
   const images = await encodeImages(conversation, [...earlierImages, ...question.attachments]);
   const content = buildContent({
-    documents: context.text ? [{ title: document.title, text: context.text }] : [],
+    documents: reading?.context.text ? [{ title: reading.document.title, text: reading.context.text }] : [],
     attachments: question.attachments,
     images,
     question: question.text,
+    ...(scene.about === "library" ? { view: `${scene.view}\n${describeSelection(question.selection ?? [])}` } : {}),
     replay: isNew ? buildReplay(earlier, images) : [],
   });
 
-  const saved = new Map<string, SavedItem>();
-  const offer = await offerPaperTools(conversation, document.attachmentKey, saved);
-  const name = `${question.citation}: ${conversation.title}`;
+  const reports = new Map<string, ToolReport>();
+  const isStopped = () => run.stopped || !active.has(conversation.id);
+  const toolContext: ToolContext = {
+    conversation,
+    place: scene.place,
+    isStopped,
+    report: (useId, report) => {
+      // A tool can need a moment to stop, and the answer is over by then.
+      if (isStopped()) return;
+      reports.set(useId, { ...reports.get(useId), ...report });
+      showBlocks();
+    },
+    applyChange: (change) => applyChange(conversation, change),
+    mayOpen: (address) => prefs.webAccess || hasGivenAddress(conversation.messages, address),
+  };
+  const offer = await offerOwnTools(toolContext, reading?.document.attachmentKey);
+  const item = reading && (await itemOf(conversation.paper));
+  const name = `${scene.label}: ${conversation.title}`;
   const args = buildTurnArgs({
     sessionId: session.id,
     resume: !isNew,
     title: session.name === name ? undefined : name,
     systemPrompt: buildSystemPrompt({
+      about: scene.about,
       instructions: prefs.instructions,
       quickPrompts: prefs.quickPrompts,
       interfaceLanguage: languageName(Zotero.locale),
       tools: offer?.names ?? [],
+      ...(item ? { itemKey: refOf(item) } : {}),
     }),
     model: await modelFor(conversation.model),
     effort: conversation.effort,
-    readableDirs: [textDir(conversation.paper)],
+    readableDirs: reading ? [textDir(conversation.paper)] : [],
     webAccess: prefs.webAccess,
     ...(offer ? { ownTools: { configPath: offer.configPath, names: offer.names.map(toolId) } } : {}),
     customizations: prefs.customizations,
@@ -219,16 +262,14 @@ async function runTurn(
     credential,
     apiKey,
     content,
-    onUpdate: (reducer) => {
-      if (reducer.model) session.started = true;
-      update({
-        blocks: withSavedItems(reducer.visibleBlocks(), saved),
-        activity: reducer.activity,
-        model: reducer.model,
-      });
+    onUpdate: ({ model, activity }) => {
+      if (model) session.started = true;
+      update({ activity, model });
+      showBlocks();
     },
   });
   const { reducer } = turn;
+  const showBlocks = () => update({ blocks: withReports(reducer.visibleBlocks(), reports) });
   const result = await run.start(turn).finally(() => offer?.end());
   // Claude Code also updates itself while Zotero is open, and can have new models then.
   if (reducer.version && reducer.version !== modelList()?.version) refreshModels(true);
@@ -239,7 +280,7 @@ async function runTurn(
   } else {
     session.credential = credential;
     session.name = name;
-    session.context = { ...session.context, [document.attachmentKey]: context.sent };
+    if (reading) session.context = { ...session.context, [reading.document.attachmentKey]: reading.context.sent };
   }
   if (result.totalCostUSD === undefined) return { result, reducer };
   const costUSD = Math.max(0, result.totalCostUSD - session.totalCostUSD);
@@ -248,28 +289,59 @@ async function runTurn(
   return { result, reducer, costUSD };
 }
 
+/** The open document, and the part of it that goes along with a question. */
+async function readDocument(
+  scene: PaperScene,
+  { attachments }: Question,
+  session: Session,
+): Promise<{ document: DocumentText; context: ContextPart }> {
+  const document = await scene.loadDocument();
+  const sent = session.context[document.attachmentKey];
+  return { document, context: selectContext(document, attachments, scene.currentPage, prefs.contextMode, sent) };
+}
+
 /** Claude can answer without the tools, so a problem with them is only logged. */
-async function offerPaperTools(
-  conversation: Conversation,
-  attachmentKey: string,
-  saved: Map<string, SavedItem>,
-): Promise<ToolOffer | null> {
+async function offerOwnTools(context: ToolContext, attachmentKey: string | undefined): Promise<ToolOffer | null> {
+  if (!prefs.libraryTools) return null;
+  const { conversation, isStopped, report } = context;
+  const watch = (tool: Tool): Tool => ({
+    ...tool,
+    run: async (input, useId) => {
+      try {
+        return await tool.run(input, useId);
+      } catch (error) {
+        if (error instanceof DeclinedError) report(useId, { state: "declined" });
+        throw error;
+      }
+    },
+  });
   try {
-    const tools = await paperTools(conversation, attachmentKey, (useId, item) => saved.set(useId, item));
-    return tools.length ? await offerTools(tools) : null;
+    const item = attachmentKey ? await itemOf(conversation.paper) : null;
+    const access = prefs.findPapers ? openAccess(conversation, isStopped) : null;
+    const library = libraryTools(context);
+    const tools = [
+      ...noteTools(context, item && attachmentKey ? { item, attachmentKey } : null),
+      ...(attachmentKey ? library.basic : library.complete),
+      ...(prefs.findPapers ? paperTools(context, access) : []),
+    ];
+    const offer = await offerTools(tools.map(watch));
+    return {
+      ...offer,
+      end: async () => {
+        access?.end();
+        await offer.end();
+      },
+    };
   } catch (error) {
     logError(error);
     return null;
   }
 }
 
-/** Adds what the tools have saved to the steps in which Claude used them. */
-function withSavedItems(blocks: Block[], saved: Map<string, SavedItem>): Block[] {
-  if (!saved.size) return blocks;
-  return blocks.map((block) => {
-    const item = block.type === "tool" ? saved.get(block.id) : undefined;
-    return item ? { ...block, item } : block;
-  });
+/** Adds what the tools have reported to the steps in which Claude used them. */
+function withReports(blocks: Block[], reports: Map<string, ToolReport>): Block[] {
+  if (!reports.size) return blocks;
+  return blocks.map((block) => (block.type === "tool" ? { ...block, ...reports.get(block.id) } : block));
 }
 
 async function workingDirectory(conversation: Conversation): Promise<string> {
@@ -344,7 +416,7 @@ export async function renameConversation(conversation: Conversation, title: stri
 export async function deleteQuestions(conversation: Conversation, ids: string[]): Promise<void> {
   const titleOf = (messages: Message[]) => {
     const first = messages.find((message) => message.role === "user");
-    return first && makeTitle(first.text, first.attachments, prefs.quickPrompts);
+    return first && makeTitle(first, prefs.quickPrompts);
   };
   const before = titleOf(conversation.messages);
   await removeFrom(conversation, { questions: ids, marks: [] });

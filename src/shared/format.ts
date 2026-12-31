@@ -12,6 +12,9 @@ export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** "1 item", "3 items" */
+export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 /** For titles of conversations, which often contain a quote from the document. */
 export function inQuotes(title: string): string {
   return `“${title.replaceAll("“", "‘").replaceAll("”", "’")}”`;

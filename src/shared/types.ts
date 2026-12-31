@@ -7,9 +7,13 @@
  */
 export interface PaperRef {
   libraryID: number;
+  /** `LIBRARY_KEY` in conversations about the library as a whole. */
   key: string;
   title: string;
 }
+
+/** Takes the place of an item's key, which is always in capital letters. */
+export const LIBRARY_KEY = "library";
 
 /** Where in a document a selection came from. */
 export interface SourceLocation {
@@ -52,6 +56,12 @@ export type BillingMode = "subscription" | "api" | "api-first" | "subscription-f
 
 export type ContextMode = "full" | "nearby" | "selection";
 
+/**
+ * When the user is asked before Claude changes the library: for everything,
+ * only when something that is there now changes, or never.
+ */
+export type Approvals = "all" | "changes" | "none";
+
 /** How places with a conversation look in the document. */
 export type MarkStyle = "highlight" | "box" | "none";
 
@@ -75,12 +85,61 @@ export interface TurnError {
   message: string;
 }
 
-/** Something that Claude added to the paper in the user's library. */
+/** Something that Claude added to the user's library. */
 export interface SavedItem {
   key: string;
   kind: "note" | "image";
   title: string;
+  /** Missing when it is under the paper that the conversation is about. */
+  place?: { libraryID: number; name: string };
 }
+
+/** A paper that Claude shows as a card. */
+export interface PaperCard {
+  /** For example "doi:10.1000/182", or "item:1/ABCD2345" for an item in the library. */
+  id: string;
+  title: string;
+  /** Authors, year and journal in one line. */
+  details: string;
+  citations?: number;
+  /** There is a PDF that everybody can read. */
+  isOpen?: true;
+  /** What Claude says about it. */
+  remark?: string;
+}
+
+/** What is known about the paper on a card at the moment. */
+export interface PaperStatus {
+  /** The item in the library, if there is one. */
+  item?: { libraryID: number; key: string; hasFile: boolean };
+  /** What is being done, for example looking for the PDF. */
+  activity?: string;
+  /** Why something that the user or Claude wanted did not work. */
+  problem?: string;
+}
+
+/** Something that Claude cannot do without the user. */
+export type UserRequest =
+  | {
+      id: string;
+      kind: "change";
+      /** For example "Move 3 items to the trash". */
+      title: string;
+      /** What exactly would change, one line for each thing. */
+      details: string[];
+      /** Undo in Zotero does not take it back. */
+      isFinal?: true;
+    }
+  | {
+      id: string;
+      kind: "sign-in";
+      /** Where the user has to sign in. */
+      host: string;
+      /** The paper that Claude wants to get there. */
+      paper: string;
+    };
+
+export type RequestAnswer = "yes" | "always" | "no";
 
 export type Block =
   | { type: "text"; text: string }
@@ -89,9 +148,12 @@ export type Block =
       id: string;
       name: string;
       detail: string;
-      state: "running" | "done" | "failed";
+      /** "declined" if the user did not allow it, and "stopped" if the answer ended before it. */
+      state: "running" | "done" | "failed" | "declined" | "stopped";
       /** What the tool has saved. */
       item?: SavedItem;
+      /** The papers that the tool has shown or added. */
+      papers?: PaperCard[];
     };
 
 export interface UserMessage {
@@ -99,6 +161,8 @@ export interface UserMessage {
   role: "user";
   text: string;
   attachments: Attachment[];
+  /** The items that were selected in the library. */
+  selection?: PaperRef[];
   createdAt: number;
 }
 
@@ -187,6 +251,8 @@ export interface ConversationSummary {
   title: string;
   updatedAt: number;
   running: boolean;
+  /** Claude cannot go on without the user. */
+  waiting: boolean;
   /** In the order in which the user asked about them. */
   places: Place[];
 }
@@ -207,4 +273,6 @@ export interface UsageSnapshot {
 export interface QuickPrompt {
   label: string;
   prompt: string;
+  /** Needs papers that are not in the library, which the user can switch off in the settings. */
+  needsSearch?: true;
 }

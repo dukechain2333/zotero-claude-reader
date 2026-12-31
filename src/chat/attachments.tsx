@@ -2,7 +2,7 @@
 
 import { useContext, useEffect, useState } from "preact/hooks";
 import { markedPlace } from "../shared/places.ts";
-import type { Attachment, ImageAttachment, SourceLocation } from "../shared/types.ts";
+import type { Attachment, ImageAttachment, PaperRef, SourceLocation } from "../shared/types.ts";
 import { HostContext } from "./host-context.ts";
 import { Icon } from "./icons.tsx";
 
@@ -62,6 +62,26 @@ function AttachmentCard({ attachment, onRemove }: { attachment: Attachment } & P
           <RemoveButton title="Remove the mark in the document…" onClick={() => actions.removeMark(attachment)} />
         )
       )}
+    </div>
+  );
+}
+
+/** The items in the library that a question is about. */
+export function Selection({ items, onRemove }: { items: PaperRef[]; onRemove?(): void }) {
+  const { actions } = useContext(HostContext);
+  if (!items.length) return null;
+  const titles = items.slice(0, 20).map(({ title }) => title);
+  return (
+    <div class="attachment selection">
+      <button
+        type="button"
+        class="attachment-body"
+        title={[...titles, items.length > titles.length && "…"].filter(Boolean).join("\n")}
+        onClick={() => actions.showItems(items)}
+      >
+        <span class="ellipsis">{items.length === 1 ? titles[0] : `${items.length} items: ${titles.join(", ")}`}</span>
+      </button>
+      {onRemove && <RemoveButton title="Ask without the selected items" onClick={onRemove} />}
     </div>
   );
 }

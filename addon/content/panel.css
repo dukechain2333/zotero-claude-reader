@@ -38,6 +38,22 @@
   min-width: 280px;
 }
 
+/* The library needs at least 200px for the collections and 370px for the items. */
+#appcontent:has(+ #claude-reader-panel:not([hidden])):has(#tabs-deck[selectedIndex="0"]) {
+  min-width: 570px;
+}
+
+/* Next to the library, the chat takes the place of the item pane if there is no room for both. */
+#appcontent:has(+ #claude-reader-panel:not([hidden])) {
+  container: claude-reader-rest / inline-size;
+}
+
+@container claude-reader-rest (width < 927px) {
+  #zotero-layout-switcher[orient="horizontal"] > :is(#zotero-items-splitter, #zotero-item-pane:not([collapsed="true"])) {
+    display: none;
+  }
+}
+
 /* 357px is the least that Zotero gives its own side pane. */
 #appcontent:has(+ #claude-reader-panel:not([hidden])):has(
     #zotero-context-pane.standard:not([collapsed="true"])

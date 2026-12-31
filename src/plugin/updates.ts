@@ -5,7 +5,11 @@
 import { isClaudeRunning } from "./claude/process.ts";
 import { isAnswering } from "./conversations/service.ts";
 import { log, PLUGIN_ID } from "./env.ts";
-import { hasUnsentQuestion } from "./ui/controller.ts";
+import { libraryControllers } from "./ui/library-controller.ts";
+import { readerControllers } from "./ui/reader-controller.ts";
+
+/** Whether there is a question that was started but not sent. */
+const hasUnsentQuestion = () => [...readerControllers(), ...libraryControllers()].some(({ hasDraft }) => hasDraft);
 
 const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
 

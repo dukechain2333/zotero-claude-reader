@@ -11,6 +11,7 @@ const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.s
 
 const PATH = "/mcp";
 const FOLDER = "run";
+const TOOL_TIMEOUT_MS = 3600_000;
 
 let server: Promise<any> | null = null;
 /** The tools of each running answer, by its secret. */
@@ -52,6 +53,8 @@ export async function offerTools(tools: Tool[]): Promise<ToolOffer> {
         headers: { Authorization: `Bearer ${secret}` },
         // Have these tools from the start, not only after a search for tools.
         alwaysLoad: true,
+        // Some of them wait for the user, or for the website of a library.
+        timeout: TOOL_TIMEOUT_MS,
       },
     },
   });

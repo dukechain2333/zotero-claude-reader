@@ -9,14 +9,19 @@ import type {
   ConversationSummary,
   Location,
   MarkStyle,
+  PaperRef,
+  PaperStatus,
   QuickPrompt,
+  RequestAnswer,
   SavedItem,
   TurnError,
   UsageSnapshot,
+  UserRequest,
 } from "./types.ts";
 
 export interface ChatState {
-  /** The file that is open. */
+  about: "paper" | "library";
+  /** The file that is open. Empty in the chat about the library. */
   attachmentKey: string;
   /** Printed page labels by page index. Empty when they match the page numbers. */
   pageLabels: string[];
@@ -27,7 +32,11 @@ export interface ChatState {
   /** The conversation that was open until a selection started a new one. */
   previous: { id: string; title: string } | null;
   running: boolean;
+  /** What Claude is waiting for in this conversation, oldest first. */
+  requests: UserRequest[];
   draft: { text: string; attachments: Attachment[] };
+  /** What is selected in the library. It goes along with the question. */
+  selection: PaperRef[];
   /** Where the current or the next new conversation lives. */
   location: Location;
   /** Folders the user already agreed to use, most recent first. */
@@ -50,6 +59,14 @@ export interface ChatState {
   working: string | null;
   canSaveNotes: boolean;
   noteTask: NoteTask | null;
+  /** The papers on the cards in this conversation, by the id of the card. */
+  papers: Record<string, PaperStatus>;
+  /** Name of the place where a paper goes when the user adds it. */
+  addTo: string;
+  /** Claude may look for papers that are not in the library. */
+  canFindPapers: boolean;
+  /** The user has said in the settings how they get to the articles of their university's library. */
+  hasLibraryAccess: boolean;
 }
 
 /** A note about several conversations, while Claude is working on it and right after. */
@@ -67,8 +84,11 @@ export interface ChatActions {
   /** Asks the last question again after its answer failed or was stopped. */
   retry(): void;
   stop(): void;
+  answerRequest(id: string, answer: RequestAnswer): void;
   setDraftText(text: string): void;
   removeAttachment(id: string): void;
+  /** Leaves the selected items out of the question, until the user selects something else. */
+  dismissSelection(): void;
   pasteImage(data: ArrayBuffer): void;
   /** Ends when the user has drawn a box or given up. */
   captureRegion(): Promise<void>;
@@ -99,9 +119,20 @@ export interface ChatActions {
   dismissNoteTask(): void;
   /** Opens the Zotero note that holds the conversation. */
   openNote(): void;
-  /** Opens a note or a picture that Claude has added to the paper. */
-  openItem(key: string): void;
+  /** Opens a note or a picture that Claude has added to the library. */
+  openItem(item: SavedItem): void;
+  /** Selects items in Zotero's library. */
+  showItems(items: Pick<PaperRef, "libraryID" | "key">[]): void;
+  /** Adds the papers on cards to the library with their PDFs, or gets the PDFs of those that are there. */
+  addPapers(ids: string[]): void;
+  /** Opens the PDF of a paper that is in the library. */
+  openPaper(id: string): void;
+  /** Opens the web page of the paper on a card. */
+  openPaperPage(id: string): void;
+  /** Lets the user look for the PDF themself on the website of their university's library. */
+  findPaperFile(id: string): void;
   copyText(text: string): void;
+  /** Opens a web page, or something in the library if the address starts with zotero:. */
   openLink(url: string): void;
   openSettings(): void;
   dismissProblem(): void;

@@ -1,30 +1,32 @@
-// Connects one chat panel with the reader it belongs to. Holds everything that
-// must survive a reload of the panel, such as the draft.
+// The plugin's side of one chat. Holds everything that must survive a reload of
+// the chat page, such as the draft. What is different for a document and for the
+// library is in reader-controller.ts and library-controller.ts.
 
 import { inQuotes } from "../../shared/format.ts";
-import type { ChatActions, ChatHost, ChatState, NoteTask } from "../../shared/host.ts";
-import { placeOf, placesIn } from "../../shared/places.ts";
+import type { ChatActions, ChatHost, ChatState } from "../../shared/host.ts";
+import { shownPapers } from "../../shared/messages.ts";
+import { placesIn } from "../../shared/places.ts";
 import type {
   Attachment,
   Conversation,
   ImageAttachment,
   Location,
   PaperRef,
-  SourceLocation,
-  TextAttachment,
+  PaperStatus,
   TurnError,
 } from "../../shared/types.ts";
 import { modelList, onModelsChange, refreshModels } from "../claude/models.ts";
-import { Run, toTurnError, usage } from "../claude/run.ts";
+import { usage } from "../claude/run.ts";
+import { answerRequest, requestsOf } from "../conversations/requests.ts";
 import {
   ask,
   isRunning,
   moveConversation,
   openInClaudeApp,
-  type ReaderContext,
   renameConversation,
   resumeCommand,
   retry,
+  type Scene,
   stop,
 } from "../conversations/service.ts";
 import {
@@ -35,67 +37,70 @@ import {
   saveConversation,
   saveImage,
 } from "../conversations/store.ts";
-import { saveSummary } from "../conversations/summary.ts";
+import type { Place } from "../conversations/tools.ts";
 import { errorMessage, logError, newId } from "../env.ts";
 import { encodeImage, type RenderedImage, toPng } from "../images.ts";
+import { libraryAddress } from "../institution/access.ts";
+import { openLibraryLink, showItems } from "../library/view.ts";
 import { openItem } from "../notes/library.ts";
 import { listConversations, noteOf, removeConversation } from "../notes/sync.ts";
+import { addPapers, findFileWithUser, openPaper, openPaperPage } from "../papers/cards.ts";
+import { loadShelves, onShelfChange, statusOf } from "../papers/shelf.ts";
 import { prefs } from "../prefs.ts";
-import { type Capture, cancelCapture, capturePage, captureRegion } from "../reader/capture.ts";
-import { loadDocument, paperOf, shortCitation } from "../reader/document.ts";
-import { currentPageIndex, openFile, pageLabels, showSource } from "../reader/view.ts";
 import { chooseFolder, confirm, confirmFolder, promptText } from "./dialogs.ts";
-import { removeMark } from "./remove-mark.ts";
 import { openSettings } from "./settings.ts";
 
-const controllers = new WeakMap<object, ChatController>();
+/** What only one kind of chat has. */
+type OwnState = Pick<
+  ChatState,
+  "about" | "attachmentKey" | "pageLabels" | "canAttachPage" | "canSaveNotes" | "noteTask"
+>;
+type OwnAction =
+  | "dismissSelection"
+  | "captureRegion"
+  | "attachPage"
+  | "showSource"
+  | "removeMark"
+  | "goToPage"
+  | "saveAsNote"
+  | "dismissNoteTask"
+  | "openNote";
 
-/** The controller of a reader. It lives as long as the reader does. */
-export function controllerFor(reader: any): ChatController {
-  let controller = controllers.get(reader);
-  if (!controller) {
-    controller = new ChatController(reader);
-    controllers.set(reader, controller);
-  }
-  return controller;
-}
-
-/** Whether an open document has a question that was started but not sent. */
-export function hasUnsentQuestion(): boolean {
-  return Zotero.Reader._readers.some((reader: any) => controllers.get(reader)?.hasDraft);
-}
-
-export class ChatController implements ChatHost {
-  readonly actions: ChatActions;
-  private reader: any;
-  private attachment: any;
-  private conversation: Conversation | null = null;
-  private conversations: Conversation[] = [];
+export abstract class ChatController implements ChatHost {
+  abstract readonly actions: ChatActions;
+  protected conversation: Conversation | null = null;
+  protected conversations: Conversation[] = [];
   /** Where the user was when a selection started a new conversation. */
-  private previous: Conversation | null = null;
-  private draftText = "";
-  private draftAttachments: Attachment[] = [];
+  protected previous: Conversation | null = null;
+  protected draftAttachments: Attachment[] = [];
   /** Settings for a conversation that has no messages yet. */
   private next = newConversationSettings();
+  protected problem: TurnError | null = null;
+  private draftText = "";
   private target: ChatState["target"] = null;
-  private problem: TurnError | null = null;
   private working: string | null = null;
-  private noteTask: NoteTask | null = null;
-  private noteRun: Run | null = null;
   private listeners = new Set<() => void>();
   private stopObserving: (() => void)[] = [];
 
-  constructor(reader: any) {
-    this.reader = reader;
-    this.attachment = Zotero.Items.get(reader.itemID);
-    this.actions = this.createActions();
-    void this.loadConversations();
+  /** What the conversations are about. */
+  protected abstract readonly paper: PaperRef;
+  /** The window that dialogs belong to. */
+  protected abstract readonly window: any;
+  /** Where the papers go that the user or Claude adds. */
+  protected abstract readonly place: Place;
+  /** What is on the screen now, for a question about it. */
+  protected abstract scene(): Scene;
+  protected abstract ownState(): OwnState;
+
+  /** The items in the library that the next question is about. */
+  protected get selection(): PaperRef[] {
+    return [];
   }
 
   // ChatHost
 
   subscribe(listener: () => void): () => void {
-    if (!this.listeners.size) this.observe();
+    if (!this.listeners.size) this.stopObserving = this.observe();
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -106,12 +111,9 @@ export class ChatController implements ChatHost {
   }
 
   getState(): ChatState {
-    const { conversation } = this;
-    const settings = conversation ?? this.next;
+    const { conversation, settings } = this;
     return {
-      attachmentKey: this.attachment.key,
-      pageLabels: pageLabels(this.reader),
-      canAttachPage: this.attachment.isPDFAttachment(),
+      ...this.ownState(),
       conversation,
       conversations: this.conversations
         .map(({ id, title, updatedAt, messages }) => ({
@@ -119,12 +121,15 @@ export class ChatController implements ChatHost {
           title,
           updatedAt,
           running: isRunning(id),
+          waiting: requestsOf(id).length > 0,
           places: placesIn(messages),
         }))
         .sort((a, b) => b.updatedAt - a.updatedAt),
       previous: this.previous && { id: this.previous.id, title: this.previous.title },
       running: conversation !== null && isRunning(conversation.id),
+      requests: conversation ? requestsOf(conversation.id) : [],
       draft: { text: this.draftText, attachments: this.draftAttachments },
+      selection: this.selection,
       location: settings.location,
       recentFolders: prefs.trustedFolders,
       model: settings.model,
@@ -137,34 +142,15 @@ export class ChatController implements ChatHost {
       target: this.target,
       problem: this.problem,
       working: this.working,
-      canSaveNotes: this.attachment.isEditable(),
-      noteTask: this.noteTask,
+      papers: this.paperStatuses(),
+      addTo: this.place.name,
+      canFindPapers: prefs.findPapers,
+      hasLibraryAccess: libraryAddress() !== null,
     };
   }
 
   get hasDraft(): boolean {
     return this.draftText.trim() !== "" || this.draftAttachments.length > 0;
-  }
-
-  // Called from the reader
-
-  addText(attachment: Omit<TextAttachment, "id" | "kind">): void {
-    this.addAttachment({ id: newId(), kind: "text", ...attachment });
-  }
-
-  async addCapture(capture: Capture, origin: ImageAttachment["origin"]): Promise<void> {
-    await this.addImage(capture.image, origin, capture.source);
-  }
-
-  /** Starts a region selection. Returns true if the user captured something. */
-  async captureRegion(): Promise<boolean> {
-    const capture = await captureRegion(this.reader, this.attachment.key);
-    if (capture) await this.addCapture(capture, "region");
-    return capture !== null;
-  }
-
-  async attachPage(pageIndex: number): Promise<void> {
-    await this.addCapture(await capturePage(this.reader, pageIndex, this.attachment.key), "page");
   }
 
   /** Shows a question, for example the one behind a mark in the document. */
@@ -173,22 +159,12 @@ export class ChatController implements ChatHost {
     this.actions.openConversation(conversationId, messageId);
   }
 
-  /** Removes a mark from the document, and what the user asked there if they want that. */
-  async removeMark(place: string): Promise<void> {
-    await this.refreshList();
-    await removeMark(this.window, this.conversations, place);
-    await this.refreshList();
-  }
-
   // Internals
 
-  /** Another one as soon as the user creates a parent item for the file. */
-  private get paper(): PaperRef {
-    return paperOf(this.attachment);
-  }
-
-  private observe(): void {
-    this.stopObserving = [
+  /** Follows what the chat shows. Returns functions that stop it. */
+  protected observe(): (() => void)[] {
+    refreshModels();
+    return [
       onConversationsChange((paper) => {
         if (paperId(paper) === paperId(this.paper)) void this.refreshList();
       }),
@@ -197,33 +173,38 @@ export class ChatController implements ChatHost {
         this.changed();
       }),
       onModelsChange(() => this.changed()),
+      onShelfChange(() => this.changed()),
     ];
-    refreshModels();
+  }
+
+  /** Those of the open conversation, or of the next one. */
+  protected get settings(): Settings {
+    return this.conversation ?? this.next;
   }
 
   /** What the user chose for the next conversation, on top of the defaults. */
   private nextOverrides: Partial<Settings> = {};
 
-  private changed(): void {
+  protected changed(): void {
     for (const listener of this.listeners) listener();
   }
 
-  private async loadConversations(): Promise<void> {
+  /** Continues where the user left off, unless they have selected something new in the meantime. */
+  protected async loadConversations(): Promise<void> {
     await this.refreshList();
     const latest = this.conversations[0];
     if (this.conversation || !latest) return;
-    // Continue where the user left off, unless they have selected something new in the meantime.
     if (this.hasSelection) this.startAfter(latest);
     else this.conversation = latest;
     this.changed();
   }
 
   /** Whether the draft is about a place in the document. */
-  private get hasSelection(): boolean {
+  protected get hasSelection(): boolean {
     return this.draftAttachments.some(({ source }) => source);
   }
 
-  private async refreshList(): Promise<void> {
+  protected async refreshList(): Promise<void> {
     const before = this.conversations;
     this.conversations = await listConversations(this.paper);
     const { conversation } = this;
@@ -237,16 +218,21 @@ export class ChatController implements ChatHost {
     this.changed();
   }
 
-  private addAttachment(attachment: Attachment): void {
-    // A selection starts a new conversation. More of them can join it until the user asks.
-    if (attachment.source && this.conversation && !this.hasSelection) this.startAfter(this.conversation);
-    this.draftAttachments = [...this.draftAttachments, attachment];
-    this.changed();
-    // The text is needed as soon as the user asks, so start reading it now.
-    loadDocument(this.attachment).catch(logError);
+  /** What is known about the papers on the cards. The index of the library is only read when there are some. */
+  private paperStatuses(): Record<string, PaperStatus> {
+    const cards = this.conversation ? shownPapers(this.conversation.messages) : [];
+    if (!cards.length) return {};
+    const { libraryID } = this.place;
+    loadShelves(libraryID).catch(logError);
+    return Object.fromEntries(cards.map((card) => [card.id, statusOf(card, libraryID)]));
   }
 
-  private async addImage(
+  protected addAttachment(attachment: Attachment): void {
+    this.draftAttachments = [...this.draftAttachments, attachment];
+    this.changed();
+  }
+
+  protected async addImage(
     image: RenderedImage,
     origin: ImageAttachment["origin"],
     source?: ImageAttachment["source"],
@@ -272,7 +258,7 @@ export class ChatController implements ChatHost {
   }
 
   /** The same, but the user can go back to the conversation before it. */
-  private startAfter(conversation: Conversation): void {
+  protected startAfter(conversation: Conversation): void {
     this.startConversation({ model: conversation.model, effort: conversation.effort });
     this.previous = conversation;
   }
@@ -304,26 +290,18 @@ export class ChatController implements ChatHost {
     this.draftText = "";
     this.draftAttachments = [];
     this.problem = null;
-    await ask(conversation, { ...this.readerContext(), text, attachments });
+    await ask(conversation, { text, attachments, selection: this.selection }, this.scene());
   }
 
   private async retry(): Promise<void> {
-    if (this.conversation && this.canAsk()) await retry(this.conversation, this.readerContext());
+    if (this.conversation && this.canAsk()) await retry(this.conversation, this.scene());
   }
 
   /** Claude is free, and the user trusts the folder that the conversation is in. */
   private canAsk(): boolean {
     if (this.conversation && isRunning(this.conversation.id)) return false;
-    const { location } = this.conversation ?? this.next;
+    const { location } = this.settings;
     return location.type === "none" || confirmFolder(this.window, location.path);
-  }
-
-  private readerContext(): ReaderContext {
-    return {
-      loadDocument: () => loadDocument(this.attachment),
-      currentPage: currentPageIndex(this.reader),
-      citation: shortCitation(this.attachment),
-    };
   }
 
   private async setLocation(location: Location): Promise<void> {
@@ -352,37 +330,6 @@ export class ChatController implements ChatHost {
     if (problem) this.report(new Error(problem));
   }
 
-  private async saveAsNote(ids: string[], wish: string): Promise<void> {
-    const [first, ...others] = this.conversations.filter(({ id }) => ids.includes(id));
-    if (!first || this.noteRun) return;
-    const run = new Run();
-    this.noteRun = run;
-    this.problem = null;
-    const show = (task: NoteTask | null) => {
-      if (this.noteRun !== run) return;
-      this.noteTask = task;
-      this.changed();
-    };
-    show({ state: "reading" });
-    try {
-      const { model, effort } = this.conversation ?? this.next;
-      const summary = await saveSummary(run, {
-        conversations: [first, ...others],
-        wish,
-        document: await loadDocument(this.attachment),
-        model,
-        effort,
-        onWriting: () => show({ state: "writing" }),
-      });
-      show(summary && { state: "saved", ...summary });
-    } catch (error) {
-      if (!run.stopped) this.problem = toTurnError(error);
-      show(null);
-    } finally {
-      if (this.noteRun === run) this.noteRun = null;
-    }
-  }
-
   /** Shows what the panel is busy with while a task runs. */
   private async during<T>(description: string, task: () => Promise<T>): Promise<T> {
     this.working = description;
@@ -400,25 +347,30 @@ export class ChatController implements ChatHost {
     this.changed();
   }
 
-  private get window(): any {
-    return this.reader._window;
+  /** Runs a task for the user, and shows them what went wrong. */
+  protected async attempt(task: () => unknown): Promise<void> {
+    try {
+      await task();
+    } catch (error) {
+      logError(error);
+      this.report(error);
+    }
   }
 
-  private createActions(): ChatActions {
-    const run = async (task: () => unknown): Promise<void> => {
-      try {
-        await task();
-      } catch (error) {
-        logError(error);
-        this.report(error);
-      }
-    };
+  /** What the user can do in every chat. */
+  protected commonActions(): Omit<ChatActions, OwnAction> {
+    const run = (task: () => unknown) => this.attempt(task);
     const find = (id: string) => this.conversations.find((conversation) => conversation.id === id);
+    const cards = (ids: string[]) => {
+      const shown = this.conversation ? shownPapers(this.conversation.messages) : [];
+      return ids.flatMap((id) => shown.find((card) => card.id === id) ?? []);
+    };
 
     return {
       send: (text) => run(() => this.send(text)),
       retry: () => run(() => this.retry()),
       stop: () => this.conversation && stop(this.conversation.id),
+      answerRequest: (id, answer) => this.conversation && answerRequest(this.conversation.id, id, answer),
       setDraftText: (text) => {
         this.draftText = text;
         this.changed();
@@ -433,18 +385,6 @@ export class ChatController implements ChatHost {
           if (attachment?.kind === "image") await deleteImage(this.paper, id);
         }),
       pasteImage: (data) => run(async () => this.addImage(await toPng(data), "pasted")),
-      captureRegion: () =>
-        run(async () => {
-          if (!cancelCapture(this.reader)) await this.captureRegion();
-        }),
-      attachPage: () => run(() => this.attachPage(currentPageIndex(this.reader) ?? 0)),
-      showSource: ({ source }) => run(() => source && this.show(source)),
-      removeMark: (attachment) =>
-        run(async () => {
-          const place = placeOf(attachment);
-          if (place) await this.removeMark(place);
-        }),
-      goToPage: (pageIndex, attachmentKey) => run(() => this.show({ attachmentKey, pageIndex })),
       newConversation: () => {
         this.startConversation();
         this.changed();
@@ -488,25 +428,17 @@ export class ChatController implements ChatHost {
           if (this.conversation === conversation) this.conversation = null;
           await this.refreshList();
         }),
-      saveAsNote: (ids, wish) => run(() => this.saveAsNote(ids, wish)),
-      dismissNoteTask: () => {
-        this.noteRun?.stop();
-        this.noteRun = null;
-        this.noteTask = null;
-        this.changed();
-      },
-      openNote: () =>
+      openItem: ({ key, place }) =>
         run(async () => {
-          const note = this.conversation && noteOf(this.conversation);
-          if (!note) throw new Error("This conversation has no note yet.");
-          await openItem(note);
-        }),
-      openItem: (key) =>
-        run(async () => {
-          const item = Zotero.Items.getByLibraryAndKey(this.paper.libraryID, key);
+          const item = Zotero.Items.getByLibraryAndKey(place?.libraryID ?? this.paper.libraryID, key);
           if (!item || item.deleted) throw new Error("This is no longer in your library.");
           await openItem(item);
         }),
+      showItems: (items) => run(() => showItems(items)),
+      addPapers: (ids) => run(() => addPapers(cards(ids), this.place)),
+      openPaper: (id) => run(() => Promise.all(cards([id]).map((card) => openPaper(card, this.place)))),
+      openPaperPage: (id) => run(() => cards([id]).forEach((card) => openPaperPage(card, this.place))),
+      findPaperFile: (id) => run(() => Promise.all(cards([id]).map((card) => findFileWithUser(card, this.place)))),
       setLocation: (location) => run(() => this.setLocation(location)),
       chooseFolder: () =>
         run(async () => {
@@ -529,9 +461,7 @@ export class ChatController implements ChatHost {
           copyToClipboard(command);
         }),
       copyText: copyToClipboard,
-      openLink: (url) => {
-        if (/^https?:\/\//i.test(url)) Zotero.launchURL(url);
-      },
+      openLink: (url) => run(() => (/^https?:\/\//i.test(url) ? Zotero.launchURL(url) : openLibraryLink(url))),
       openSettings,
       dismissProblem: () => {
         this.problem = null;
@@ -555,21 +485,6 @@ export class ChatController implements ChatHost {
       this.next = { ...this.next, ...changes };
     }
     this.changed();
-  }
-
-  /** Goes to a place in the open file, or in another file of the paper. */
-  private async show(source: SourceLocation): Promise<void> {
-    const { attachmentKey, position, pageIndex = 0 } = source;
-    if (attachmentKey === this.attachment.key) return showSource(this.reader, source);
-    const other = Zotero.Items.getByLibraryAndKey(this.paper.libraryID, attachmentKey);
-    if (!other) throw new Error("This file is no longer in your library.");
-    const { conversation } = this;
-    const question = conversation?.messages.find(
-      (message) => message.role === "user" && message.attachments.some((attachment) => attachment.source === source),
-    );
-    const reader = await openFile(other.id, position ? { position } : { pageIndex });
-    // That file has a chat of its own. Let it show the same conversation.
-    if (conversation) await controllerFor(reader).openAt(conversation.id, question?.id);
   }
 }
 

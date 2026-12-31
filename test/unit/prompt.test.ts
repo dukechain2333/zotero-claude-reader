@@ -11,6 +11,7 @@ import {
   splitTitle,
   summaryImages,
 } from "../../src/plugin/conversations/prompt.ts";
+import { LIBRARY_PROMPTS, SELECTION_PROMPTS } from "../../src/shared/quick-prompts.ts";
 import type {
   AssistantMessage,
   Conversation,
@@ -54,6 +55,8 @@ const user = (text: string, attachments: UserMessage["attachments"] = []): UserM
   attachments,
   createdAt: 0,
 });
+
+const items = (titles: string[]) => titles.map((title) => ({ libraryID: 1, key: title, title }));
 
 const answer = (text: string): AssistantMessage => ({
   id: "a",
@@ -221,20 +224,90 @@ test("the title is taken out of a note", () => {
 
 test("titles come from the question, or from the selection behind a preset", () => {
   const presets = [{ label: "Explain", prompt: "Explain this in detail." }];
-  assert.equal(makeTitle("Explain this in detail.", [selection(0)], presets), "Explain: “Selected words.”");
-  assert.equal(makeTitle("Why?", [image()], presets), "Why?: image, p. 3");
-  assert.equal(makeTitle("", [image({ origin: "page" })], presets), "Explain: page, p. 3");
+  const title = (text: string, attachments: UserMessage["attachments"], items?: UserMessage["selection"]) =>
+    makeTitle({ text, attachments, ...(items ? { selection: items } : {}) }, presets);
+  assert.equal(title("Explain this in detail.", [selection(0)]), "Explain: “Selected words.”");
+  assert.equal(title("Why?", [image()]), "Why?: image, p. 3");
+  assert.equal(title("", [image({ origin: "page" })]), "Explain: page, p. 3");
   const question = "How does the bound in Theorem 2 depend on the dimension?";
-  assert.equal(makeTitle(`${question}\nMore text`, [selection(0)], presets), question);
-  assert.equal(makeTitle("y".repeat(200), [], presets).length, 70);
+  assert.equal(title(`${question}\nMore text`, [selection(0)]), question);
+  assert.equal(title("y".repeat(200), []).length, 70);
+  assert.equal(title(SELECTION_PROMPTS[0]!.prompt, [], items(["A", "B", "C"])), "Compare: “A” and 2 more");
+  assert.equal(title(LIBRARY_PROMPTS[0]!.prompt, []), "Overview");
 });
 
 test("the user's instructions end the system prompt", () => {
-  const settings = { quickPrompts: [{ label: "A", prompt: "Do A." }], interfaceLanguage: "German", tools: [] };
+  const settings = {
+    about: "paper" as const,
+    quickPrompts: [{ label: "A", prompt: "Do A." }],
+    interfaceLanguage: "German",
+    tools: [],
+  };
   const prompt = buildSystemPrompt({ ...settings, instructions: " Use short sentences. " });
   assert.ok(prompt.endsWith("# The user's own instructions\nUse short sentences."));
   assert.match(prompt, /or in German if there are none\.\n- Do A\./);
   assert.ok(!buildSystemPrompt({ ...settings, instructions: "" }).includes("own instructions"));
   assert.ok(!prompt.includes("The user's library"));
   assert.match(buildSystemPrompt({ ...settings, instructions: "", tools: ["save_note"] }), /# The user's library\n- save_note adds/);
+});
+
+test("the system prompt fits the kind of conversation and the tools", () => {
+  const settings = { instructions: "", quickPrompts: [], interfaceLanguage: "English" };
+  const tools = ["read_notes", "search_library", "search_papers"];
+  const paper = buildSystemPrompt({ ...settings, about: "paper", tools, itemKey: "ABCD2345" });
+  assert.match(paper, /reading companion/);
+  assert.match(paper, /- The key of the paper that is open is ABCD2345\./);
+  assert.match(paper, /# Papers that are not in the library/);
+  const library = buildSystemPrompt({ ...settings, about: "library", tools: ["search_library"] });
+  assert.match(library, /librarian/);
+  assert.ok(library.includes(LIBRARY_PROMPTS[0]!.prompt) && library.includes(SELECTION_PROMPTS[0]!.prompt));
+  assert.ok(!library.includes("# The user's library") && !library.includes("# Papers that are not in the library"));
+});
+
+test("a question about the library says what is open and selected", () => {
+  const content = buildContent({
+    documents: [],
+    attachments: [],
+    images: new Map(),
+    question: "Compare these.",
+    view: "Open: the library “My Library”\nSelected (1):\n[ABCD2345] A",
+    replay: [],
+  });
+  assert.deepEqual(content.map((block) => block["text"]), [
+    "<zotero>\nOpen: the library “My Library”\nSelected (1):\n[ABCD2345] A\n</zotero>",
+    "Compare these.",
+  ]);
+});
+
+test("a repeated conversation about the library names the items and papers in it", () => {
+  const shown: AssistantMessage = {
+    ...answer("Two of them fit."),
+    blocks: [
+      {
+        type: "tool",
+        id: "1",
+        name: "mcp__zotero__show_papers",
+        detail: "",
+        state: "done",
+        papers: [
+          { id: "doi:10.1000/182", title: "First [draft]", details: "Doe · 2020", remark: "The origin." },
+          { id: "item:1/ABCD2345", title: "Second", details: "" },
+        ],
+      },
+      {
+        type: "tool",
+        id: "2",
+        name: "mcp__zotero__save_note",
+        detail: "",
+        state: "done",
+        item: { key: "N", kind: "note", title: "Plan", place: { libraryID: 1, name: "Reading" } },
+      },
+    ],
+  };
+  const question = { ...user("What fits?"), selection: items(["A", "B"]) };
+  const [block] = buildReplay([question, shown], new Map());
+  const text = String(block!["text"]);
+  assert.match(text, /User:\n\[Selected in the library: “A”, “B”\]\nWhat fits\?/);
+  assert.match(text, /- \[First \[draft\]\]\(<https:\/\/doi\.org\/10\.1000\/182>\) — Doe · 2020 — The origin\.\n- Second/);
+  assert.match(text, /\[You saved a note for “Reading”: “Plan”\]/);
 });

@@ -1,7 +1,8 @@
-import type { BillingMode, ContextMode, MarkStyle, QuickPrompt } from "../shared/types.ts";
+import type { Approvals, BillingMode, ContextMode, MarkStyle, QuickPrompt } from "../shared/types.ts";
 import { parseQuickPrompts } from "../shared/quick-prompts.ts";
 
 const PREFIX = "extensions.claude-reader.";
+const PANELS = { paper: "panel.open", library: "panel.libraryOpen" };
 
 function get<T extends string | number | boolean>(name: string, fallback: T): T {
   const value = Zotero.Prefs.get(PREFIX + name, true);
@@ -41,9 +42,24 @@ export const prefs = {
   get customizations(): boolean {
     return get("customizations", false);
   },
-  /** Whether Claude can read the user's notes on a paper and add notes and pictures to it. */
+  /** Whether Claude can read and manage the library. Without it, Claude only knows the open document. */
   get libraryTools(): boolean {
     return get("libraryTools", true);
+  },
+  /** When the user is asked before Claude changes the library. */
+  get approvals(): Approvals {
+    return get("approvals", "changes") as Approvals;
+  },
+  /** Whether Claude can look for papers that are not in the library. */
+  get findPapers(): boolean {
+    return get("papers", true);
+  },
+  /** How the user gets to the articles that their library has paid for, see institution/address.ts. */
+  get libraryAddress(): string {
+    return get("institution.address", "").trim();
+  },
+  setLibraryAddress(address: string): void {
+    set("institution.address", address);
   },
   /** Folder for new conversations. Empty means "No folder". */
   get defaultFolder(): string {
@@ -100,12 +116,12 @@ export const prefs = {
     // Preferences cannot hold milliseconds.
     set("notes.checkedAt", Math.floor(time / 1000));
   },
-  /** Whether the chat is open next to the document. */
-  get panelOpen(): boolean {
-    return get("panel.open", false);
+  /** Whether the chat is open next to documents, or next to the library. */
+  isPanelOpen(about: "paper" | "library"): boolean {
+    return get(PANELS[about], false);
   },
-  setPanelOpen(open: boolean): void {
-    set("panel.open", open);
+  setPanelOpen(about: "paper" | "library", open: boolean): void {
+    set(PANELS[about], open);
   },
   get panelWidth(): number {
     return get("panel.width", 400);

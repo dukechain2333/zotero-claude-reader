@@ -2,6 +2,7 @@
 // writes itself. Pure functions, covered by unit tests.
 
 import type { Token, Tokens } from "marked";
+import { isSafeLink } from "../../shared/links.ts";
 import { type MathToken, type PagesToken, tokenize } from "../../shared/tokens.ts";
 
 /** Finds the link for a page of the paper, and the number that is printed on it. */
@@ -154,7 +155,7 @@ class Writer {
       case "html":
         return /^<br\s*\/?>$/i.test(token.raw) ? "<br>" : escapeHtml(token.raw);
       case "link":
-        return /^https?:\/\//i.test(token.href) ? link(token.href, this.inline(token.tokens)) : this.inline(token.tokens);
+        return isSafeLink(token.href) ? link(token.href, this.inline(token.tokens)) : this.inline(token.tokens);
       case "image": {
         const text = escapeHtml(token.text || token.href);
         return /^https?:\/\//i.test(token.href) ? link(token.href, text) : text;

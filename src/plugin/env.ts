@@ -17,6 +17,18 @@ export function newId(): string {
   return Services.uuid.generateUUID().toString().slice(1, -1);
 }
 
+/** Zotero's main window. On a Mac, the user can close it and go on reading in another one. */
+export async function mainWindow(): Promise<any> {
+  if (!Zotero.getMainWindow()) Zotero.openMainWindow();
+  for (let attempt = 0; attempt < 150; attempt++) {
+    const window = Zotero.getMainWindow();
+    // Zotero creates this list last.
+    if (window?.ZoteroPane?.collectionsView) return window;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error("Zotero's main window did not open.");
+}
+
 export function homeDir(): string {
   return Services.dirsvc.get("Home", Components.interfaces.nsIFile).path;
 }

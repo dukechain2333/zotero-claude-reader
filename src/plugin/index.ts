@@ -7,7 +7,10 @@ import { killAll } from "./claude/process.ts";
 import { stopAll } from "./conversations/service.ts";
 import { log, logError } from "./env.ts";
 import { startSync, stopSync } from "./notes/sync.ts";
+import { closeLibraryWindows } from "./institution/window.ts";
+import { startShelf, stopShelf } from "./papers/shelf.ts";
 import { registerReaderHooks, removeReaderElements } from "./reader/hooks.ts";
+import { registerMenus } from "./ui/menus.ts";
 import { registerNoteLinks, removeNoteLinks } from "./ui/note-links.ts";
 import { addPanel, removePanel, removePanels } from "./ui/panel.ts";
 import { initSettings, registerSettings } from "./ui/settings.ts";
@@ -18,6 +21,8 @@ export async function startup({ version, rootURI }: { version: string; rootURI: 
   for (const window of Zotero.getMainWindows()) addPanel(window);
   registerReaderHooks();
   registerNoteLinks();
+  registerMenus();
+  startShelf();
   await registerSettings(rootURI);
   loadLedger().catch(logError);
   loadModels().catch(logError);
@@ -34,6 +39,8 @@ export function shutdown(): void {
   killAll();
   stopToolServer();
   stopSync();
+  stopShelf();
+  closeLibraryWindows();
   removeReaderElements();
   removeNoteLinks();
   removePanels();

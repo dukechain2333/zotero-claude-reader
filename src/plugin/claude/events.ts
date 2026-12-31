@@ -227,10 +227,37 @@ function describeFailure(
   return { kind: ERROR_KINDS[code ?? ""] ?? "unknown", message: text };
 }
 
-const TOOL_ACTIVITIES: Record<string, string> = {
-  [toolId("save_note")]: "Writing a note…",
-  [toolId("save_picture")]: "Drawing a picture…",
-};
+const LOOKING = "Looking through your library…";
+const CHANGING = "Working on your library…";
+
+/** What Claude is doing while it prepares and uses one of the plugin's own tools. */
+const TOOL_ACTIVITIES: Record<string, string> = Object.fromEntries(
+  Object.entries({
+    read_notes: "Reading your notes…",
+    save_note: "Writing a note…",
+    save_picture: "Drawing a picture…",
+    browse_library: LOOKING,
+    search_library: LOOKING,
+    get_items: LOOKING,
+    find_duplicates: LOOKING,
+    read_paper: "Reading…",
+    export_items: "Exporting…",
+    update_items: CHANGING,
+    edit_collections: CHANGING,
+    edit_tags: CHANGING,
+    trash_items: CHANGING,
+    merge_items: CHANGING,
+    rename_files: CHANGING,
+    copy_items: CHANGING,
+    identify_files: "Finding out what the files are…",
+    search_papers: "Searching for papers…",
+    related_papers: "Searching for papers…",
+    show_papers: "Looking up the papers…",
+    add_papers: "Adding papers…",
+    get_pdfs: "Looking for PDFs…",
+    open_library_site: "Looking in your university's library…",
+  }).map(([name, activity]) => [toolId(name), activity]),
+);
 
 /** A short description of a tool call, such as the file that Claude reads. */
 function describeTool(block: Json): string {

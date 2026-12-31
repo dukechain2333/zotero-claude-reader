@@ -52,3 +52,15 @@ export async function chooseFolder(window: any, title: string): Promise<string |
   picker.init(window, title, picker.modeGetFolder);
   return (await picker.show()) === picker.returnOK ? picker.file : null;
 }
+
+/** Asks where to save a text, and saves it there. Null if the user cancels. */
+export async function saveTextFile(window: any, title: string, name: string, text: string): Promise<string | null> {
+  const { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
+  const picker = new FilePicker();
+  picker.init(window, title, picker.modeSave);
+  picker.defaultString = Zotero.File.getValidFileName(name);
+  const result = await picker.show();
+  if (result !== picker.returnOK && result !== picker.returnReplace) return null;
+  await IOUtils.writeUTF8(picker.file, text);
+  return picker.file;
+}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ChatActions, ChatState } from "../shared/host.ts";
 import type { UsageWindow } from "../shared/types.ts";
-import { Attachments } from "./attachments.tsx";
+import { Attachments, Selection } from "./attachments.tsx";
 import { capitalize, dollars, formatResetTime, percent } from "../shared/format.ts";
 import { defaultLabel, modelLabel, modelOptions } from "../shared/models.ts";
 import { Icon } from "./icons.tsx";
@@ -29,7 +29,8 @@ interface Props {
 }
 
 export function Composer({ state, actions }: Props) {
-  const { draft, running, quickPrompts } = state;
+  const { about, draft, selection, running, quickPrompts } = state;
+  const isLibrary = about === "library";
   const field = useRef<HTMLTextAreaElement>(null);
   const canSend = !running && (draft.text.trim() !== "" || draft.attachments.length > 0);
 
@@ -48,8 +49,9 @@ export function Composer({ state, actions }: Props) {
 
   return (
     <div class="composer">
+      <Selection items={selection} onRemove={thenFocus(actions.dismissSelection)} />
       <Attachments attachments={draft.attachments} onRemove={thenFocus(actions.removeAttachment)} />
-      {draft.attachments.length > 0 && !draft.text.trim() && !running && (
+      {!isLibrary && draft.attachments.length > 0 && !draft.text.trim() && !running && (
         <div class="quick-prompts">
           {quickPrompts.map(({ label, prompt }) => (
             <button key={label} type="button" class="chip" title={prompt} onClick={thenFocus(() => actions.send(prompt))}>
@@ -62,7 +64,7 @@ export function Composer({ state, actions }: Props) {
         ref={field}
         id={FIELD_ID}
         rows={1}
-        placeholder={draft.attachments.length ? "Ask about the selection" : "Ask about this paper"}
+        placeholder={placeholderFor(state)}
         aria-label="Question"
         onInput={(event) => {
           fitHeight(event.currentTarget);
@@ -82,15 +84,17 @@ export function Composer({ state, actions }: Props) {
         }}
       />
       <div class="toolbar">
-        <button
-          type="button"
-          class="icon-button"
-          title="Capture a region of the document"
-          aria-label="Capture a region of the document"
-          onClick={() => void actions.captureRegion().then(focusComposer)}
-        >
-          <Icon name="region" />
-        </button>
+        {!isLibrary && (
+          <button
+            type="button"
+            class="icon-button"
+            title="Capture a region of the document"
+            aria-label="Capture a region of the document"
+            onClick={() => void actions.captureRegion().then(focusComposer)}
+          >
+            <Icon name="region" />
+          </button>
+        )}
         {state.canAttachPage && (
           <button
             type="button"
@@ -116,6 +120,11 @@ export function Composer({ state, actions }: Props) {
       </div>
     </div>
   );
+}
+
+function placeholderFor({ about, draft, selection }: ChatState): string {
+  if (draft.attachments.length || selection.length) return "Ask about the selection";
+  return about === "library" ? "Ask about your library" : "Ask about this paper";
 }
 
 function pastedImage(data: DataTransfer | null): File | undefined {

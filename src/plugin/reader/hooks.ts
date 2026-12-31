@@ -3,8 +3,8 @@
 import type { TextAttachment } from "../../shared/types.ts";
 import { errorMessage, logError, PLUGIN_ID } from "../env.ts";
 import { prefs } from "../prefs.ts";
-import { controllerFor } from "../ui/controller.ts";
 import { showChat } from "../ui/panel.ts";
+import { controllerFor } from "../ui/reader-controller.ts";
 import { cancelCapture } from "./capture.ts";
 import { paperOf } from "./document.ts";
 import { markAt, removeMarks, showMarks } from "./mark-layer.ts";

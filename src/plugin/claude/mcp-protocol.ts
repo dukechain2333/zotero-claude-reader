@@ -12,7 +12,9 @@ export interface Tool {
   name: string;
   description: string;
   /** JSON schema of the input. */
-  inputSchema: object;
+  inputSchema: { properties?: object; [keyword: string]: unknown };
+  /** Set if the tool changes nothing, so that Claude Code can use several at the same time. */
+  isReadOnly?: boolean;
   /** Longest result in characters, if it can be longer than Claude Code allows by default. */
   maxResultLength?: number;
   /** Called with the id that Claude Code gives to this use of the tool. Errors go to Claude. */
@@ -48,11 +50,12 @@ export async function answer({ id, method, params }: Request, tools: Tool[]): Pr
   }
 }
 
-function describe({ name, description, inputSchema, maxResultLength }: Tool): object {
+function describe({ name, description, inputSchema, isReadOnly = false, maxResultLength }: Tool): object {
   return {
     name,
     description,
     inputSchema,
+    annotations: { readOnlyHint: isReadOnly },
     _meta: {
       // Claude should know these tools without having to search for them.
       "anthropic/alwaysLoad": true,
@@ -61,11 +64,21 @@ function describe({ name, description, inputSchema, maxResultLength }: Tool): ob
   };
 }
 
+/** Without this, a search with a condition that does not exist would seem to have worked. */
+function checkNames(input: object, { inputSchema: { properties = {} } }: Tool): void {
+  const unknown = Object.keys(input).filter((name) => !Object.hasOwn(properties, name));
+  if (!unknown.length) return;
+  const known = Object.keys(properties).join(", ") || "nothing";
+  throw new Error(`Unknown input: ${unknown.join(", ")}. This tool takes: ${known}.`);
+}
+
 async function call(tools: Tool[], params: any): Promise<object> {
   const tool = tools.find(({ name }) => name === params?.name);
   try {
     if (!tool) throw new Error(`There is no tool called ${params?.name}.`);
-    const { text, image } = await tool.run(params.arguments ?? {}, String(params._meta?.["claudecode/toolUseId"] ?? ""));
+    const input = params.arguments ?? {};
+    checkNames(input, tool);
+    const { text, image } = await tool.run(input, String(params._meta?.["claudecode/toolUseId"] ?? ""));
     const content: object[] = [{ type: "text", text }];
     if (image) content.push({ type: "image", data: image.base64, mimeType: image.type });
     return { content };

@@ -14,6 +14,50 @@ export const PAPER_PROMPTS: QuickPrompt[] = [
     label: "Reading plan",
     prompt: "How should I read this paper? Say which parts matter most, what I can skip, and what I need to know first.",
   },
+  {
+    label: "What to read next",
+    prompt: "Which papers should I read after this one? Look at what it builds on and what builds on it. Show me the best ones.",
+    needsSearch: true,
+  },
+];
+
+/** Questions about the library, when no item is selected. */
+export const LIBRARY_PROMPTS: QuickPrompt[] = [
+  {
+    label: "Overview",
+    prompt:
+      "What is in the library or collection that I have open? Group it by topic, and name the most important items.",
+  },
+  {
+    label: "Check for problems",
+    prompt:
+      "Look for problems in my library: duplicates, missing details, papers without a PDF, items in no collection, and " +
+      "tags that mean the same. Tell me what you find and what you would do. Do not change anything yet.",
+  },
+  {
+    label: "What is missing",
+    prompt: "Which important papers on the topic of this collection do I not have yet? Show me the best ones.",
+    needsSearch: true,
+  },
+];
+
+/** Questions about the items that are selected in the library. */
+export const SELECTION_PROMPTS: QuickPrompt[] = [
+  { label: "Compare", prompt: "Compare these: their questions, methods, results and limits." },
+  {
+    label: "Similar papers",
+    prompt: "Find papers that I do not have yet and that are close to these. Show me the best ones.",
+    needsSearch: true,
+  },
+  {
+    label: "Sort in",
+    prompt: "Put these in the right collections and give them fitting tags. Use the ones that I already have.",
+  },
+  {
+    label: "Correct details",
+    prompt: "Check the details of these against a reliable source, and correct what is wrong or missing.",
+    needsSearch: true,
+  },
 ];
 
 /** Parses one "Label | Prompt" per line. A line without "|" is used as both. */

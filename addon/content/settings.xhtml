@@ -121,20 +121,96 @@
     </groupbox>
 
     <groupbox>
-      <label><html:h2>Notes and Sync</html:h2></label>
-      <checkbox label="Keep conversations as Zotero notes" preference="extensions.claude-reader.notes" native="true" />
-      <html:p class="claude-reader-indented">
-        Zotero syncs the notes, so you find your conversations on your other computers too, and in Zotero's apps. They
-        also stay when Claude Code deletes its own copy, which it does after 30 days.
-      </html:p>
+      <label><html:h2>Your Zotero Library</html:h2></label>
       <checkbox
-        label="Let Claude read your notes and add new ones"
+        label="Let Claude read and manage your library"
         preference="extensions.claude-reader.libraryTools"
         native="true"
       />
       <html:p class="claude-reader-indented">
-        Claude can look up your highlights, notes and other conversations about the paper you ask about, and add notes
-        and pictures to it. It cannot change or delete what is there.
+        Claude can look things up in your papers, notes and highlights. When you ask for it, Claude also adds papers,
+        notes and pictures, and sorts, corrects or removes what is there. Edit &gt; Undo takes nearly everything back,
+        and what Claude removes goes to the trash.
+      </html:p>
+      <hbox align="center" class="claude-reader-indented">
+        <label value="Ask me first:" control="claude-reader-approvals" />
+        <menulist id="claude-reader-approvals" preference="extensions.claude-reader.approvals" native="true">
+          <menupopup>
+            <menuitem value="changes" label="When Claude changes or removes something" />
+            <menuitem value="all" label="Also when Claude adds something" />
+            <menuitem value="none" label="Never" />
+          </menupopup>
+        </menulist>
+      </hbox>
+    </groupbox>
+
+    <groupbox>
+      <label><html:h2>Other Papers</html:h2></label>
+      <checkbox
+        label="Let Claude find papers that are not in your library"
+        preference="extensions.claude-reader.papers"
+        native="true"
+      />
+      <html:p class="claude-reader-indented">
+        Claude looks for them with Crossref, arXiv, Europe PMC, OpenAlex, Semantic Scholar and OpenCitations. These
+        services get the words that Claude searches for, but not your conversation.
+      </html:p>
+      <hbox align="center" class="claude-reader-indented">
+        <label value="OpenAlex key:" control="claude-reader-openalex-key" />
+        <html:input id="claude-reader-openalex-key" type="password" autocomplete="off" />
+        <label value="Semantic Scholar key:" control="claude-reader-semantic-scholar-key" />
+        <html:input id="claude-reader-semantic-scholar-key" type="password" autocomplete="off" />
+      </hbox>
+      <html:p class="claude-reader-indented">
+        Not necessary, but these two answer more questions a day if you have a key. It is free from
+        <label is="zotero-text-link" href="https://openalex.org/settings/api" value="OpenAlex" /> and
+        <label
+          is="zotero-text-link"
+          href="https://www.semanticscholar.org/product/api#api-key-form"
+          value="Semantic Scholar"
+        />.
+      </html:p>
+      <hbox align="center">
+        <label value="Get papers that are not free:" control="claude-reader-access" />
+        <menulist id="claude-reader-access" native="true">
+          <menupopup>
+            <menuitem value="none" label="Not at all" />
+            <menuitem value="library" label="Through my university’s library" />
+            <menuitem value="direct" label="On the websites of the publishers" />
+          </menupopup>
+        </menulist>
+      </hbox>
+      <vbox id="claude-reader-library-box" class="claude-reader-indented">
+        <hbox align="center">
+          <label value="Library:" control="claude-reader-library" />
+          <html:input id="claude-reader-library" type="text" placeholder="Name of your university, or an address" />
+          <button id="claude-reader-library-find" label="Set Up" />
+          <button id="claude-reader-library-sign-in" label="Sign In…" />
+        </hbox>
+        <menupopup id="claude-reader-library-matches" />
+        <html:p id="claude-reader-library-status" class="claude-reader-status" />
+        <html:p>
+          Enter the name of your university, or the address of its library, its proxy or its WebVPN. It also helps to
+          open any article through your library in your browser, and to paste its address here.
+        </html:p>
+      </vbox>
+      <html:p id="claude-reader-direct-help" class="claude-reader-indented">
+        For universities whose members choose their institution and sign in at each publisher, for example with
+        Shibboleth, OpenAthens or CARSI. It is also right if your computer is in the network of your university.
+      </html:p>
+      <html:p id="claude-reader-access-help" class="claude-reader-indented">
+        You sign in yourself, in a window that Claude does not see. Claude Reader only opens the papers that you ask
+        for, one after the other.
+      </html:p>
+    </groupbox>
+
+    <groupbox>
+      <label><html:h2>Notes and Sync</html:h2></label>
+      <checkbox label="Keep conversations as Zotero notes" preference="extensions.claude-reader.notes" native="true" />
+      <html:p class="claude-reader-indented">
+        Zotero syncs the notes, so you find your conversations on your other computers too, and in Zotero's apps. They
+        also stay when Claude Code deletes its own copy, which it does after 30 days. Conversations about your library
+        stay on this computer.
       </html:p>
       <checkbox
         label="Add notes and pictures to group libraries too"

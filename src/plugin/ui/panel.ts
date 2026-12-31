@@ -1,10 +1,12 @@
-// The chat next to a document that is open in a tab: a column of its own at the
-// edge of Zotero's main window, and a button in the tab bar that opens it.
+// The chat in Zotero's main window: a column of its own at the edge of the window,
+// next to a document or to the library, and a button in the tab bar that opens it.
 
 import { PLUGIN_ID } from "../env.ts";
 import { prefs } from "../prefs.ts";
 import { ChatFrame } from "./chat-frame.ts";
 import { closeChatWindows, showChatWindow } from "./chat-window.ts";
+import { dropLibraryController, libraryControllerFor } from "./library-controller.ts";
+import { controllerFor } from "./reader-controller.ts";
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const STYLES_URL = "chrome://claude-reader/content/panel.css";
@@ -45,42 +47,61 @@ class Panel {
     this.button.id = "claude-reader-button";
     this.button.className = "zotero-tb-button";
     this.button.setAttribute("tabindex", "-1");
-    this.button.addEventListener("command", () => (prefs.panelOpen ? this.close() : void this.open()));
+    this.button.addEventListener("command", () => (this.isOpen ? this.close() : void this.open()));
     document.getElementById("zotero-tabs-toolbar").append(this.button);
 
     this.chat = new ChatFrame(this.frame, () => this.close());
     this.update();
   }
 
+  /** What the selected tab shows. Null if there is no chat about it. */
+  private get about(): "paper" | "library" | null {
+    const type: string = this.window.Zotero_Tabs.selectedType;
+    // The type is "reader-loading" while a tab from the last session opens.
+    return type === "library" ? "library" : type.startsWith("reader") ? "paper" : null;
+  }
+
+  private get isOpen(): boolean {
+    return this.about !== null && prefs.isPanelOpen(this.about);
+  }
+
   /** Shows the chat of the selected tab, if it has one. */
   update(): void {
-    const { Zotero_Tabs } = this.window;
-    // The type is "reader-loading" while a tab from the last session opens.
-    const hasDocument = Zotero_Tabs.selectedType.startsWith("reader");
-    const visible = hasDocument && prefs.panelOpen;
-    const reader = Zotero.Reader.getByTabID(Zotero_Tabs.selectedID);
+    const { about, isOpen, window } = this;
+    const reader = Zotero.Reader.getByTabID(window.Zotero_Tabs.selectedID);
+    this.column.hidden = !isOpen;
+    this.frame.style.visibility = about === "library" || reader ? "" : "hidden";
+    if (isOpen && about === "library") this.chat.show(libraryControllerFor(window));
+    else if (isOpen && reader) this.chat.show(controllerFor(reader));
 
-    this.column.hidden = !visible;
-    this.frame.style.visibility = reader ? "" : "hidden";
-    if (visible && reader) this.chat.show(reader);
-
-    this.button.disabled = !hasDocument;
-    this.button.toggleAttribute("selected", visible);
-    const label = hasDocument ? (visible ? "Close Claude" : "Ask Claude") : "Open a document to ask Claude about it";
+    this.button.disabled = !about;
+    this.button.toggleAttribute("selected", isOpen);
+    const label = !about
+      ? "Open a document or your library to ask Claude about it"
+      : isOpen
+        ? "Close Claude"
+        : about === "library"
+          ? "Ask Claude About Your Library"
+          : "Ask Claude";
     this.button.setAttribute("tooltiptext", label);
     this.button.setAttribute("aria-label", label);
   }
 
   async open(): Promise<void> {
-    prefs.setPanelOpen(true);
+    if (!this.about) return;
+    prefs.setPanelOpen(this.about, true);
     this.update();
     await this.chat.focus();
   }
 
   private close(): void {
-    prefs.setPanelOpen(false);
+    if (this.about) prefs.setPanelOpen(this.about, false);
     this.update();
-    Zotero.Reader.getByTabID(this.window.Zotero_Tabs.selectedID)?.focus();
+    const { Zotero_Tabs, ZoteroPane } = this.window;
+    if (this.about === "paper") return Zotero.Reader.getByTabID(Zotero_Tabs.selectedID)?.focus();
+    // The list of items would select one if there is no selection.
+    const { itemsView, collectionsView } = ZoteroPane;
+    (itemsView?.selection.count ? itemsView : collectionsView)?.focus();
   }
 
   private startResizing(event: PointerEvent, resizer: any): void {
@@ -121,6 +142,7 @@ export function addPanel(window: any): void {
 export function removePanel(window: any): void {
   panels.get(window)?.remove();
   panels.delete(window);
+  dropLibraryController(window);
 }
 
 export function removePanels(): void {
@@ -138,4 +160,10 @@ function updatePanels(): void {
 export async function showChat(reader: any): Promise<void> {
   if (reader.tabID) await panels.get(reader._window)?.open();
   else await showChatWindow(reader);
+}
+
+/** Prepares a question about what is selected in the library, and puts the cursor in the chat. */
+export async function askAboutLibrary(window: any): Promise<void> {
+  libraryControllerFor(window).askAboutSelection();
+  await panels.get(window)?.open();
 }

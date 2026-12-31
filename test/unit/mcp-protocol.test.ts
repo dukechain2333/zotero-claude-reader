@@ -42,6 +42,9 @@ test("a tool gets its input and the id that ties it to the answer", async () => 
 test("Claude hears about every failure", async () => {
   const failed = await send({ method: "tools/call", params: { name: "draw" } });
   assert.deepEqual(failed.result, { content: [{ type: "text", text: "A title is missing." }], isError: true });
+  const misspelled = await send({ method: "tools/call", params: { name: "draw", arguments: { title: "x", size: 3 } } });
+  assert.equal(misspelled.result.content[0].text, "Unknown input: size. This tool takes: title.");
+  assert.equal(misspelled.result.isError, true);
   const unknown = await send({ method: "tools/call", params: { name: "erase" } });
   assert.equal(unknown.result.isError, true);
   assert.equal((await send({ method: "server/discover" })).error.code, -32601);

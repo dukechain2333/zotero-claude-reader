@@ -119,6 +119,10 @@ button:disabled {
   color: var(--link);
 }
 
+a.link {
+  cursor: pointer;
+}
+
 .link:hover {
   text-decoration: underline;
 }
@@ -427,6 +431,48 @@ details.tools > .tool:not(summary) {
   font-weight: 600;
 }
 
+/* The papers that Claude shows or has added */
+.papers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.paper {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+
+.paper-title {
+  align-self: flex-start;
+  font-weight: 600;
+}
+
+.paper-title:hover {
+  color: var(--link);
+}
+
+.paper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.paper .button {
+  padding: 2px 9px;
+  font-size: 0.92em;
+}
+
+.add-all {
+  align-self: flex-start;
+}
+
 .activity::before {
   display: inline-block;
   width: 7px;
@@ -580,6 +626,51 @@ details.tools > .tool:not(summary) {
   padding-inline-start: 4px;
 }
 
+/* What Claude needs from the user */
+
+.request {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50%;
+  margin: 4px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--clay);
+  border-radius: 10px;
+  background: var(--field);
+}
+
+.request-title {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.request-title .caption {
+  flex: none;
+}
+
+.request-details {
+  flex: 0 1 auto;
+  min-height: 1.5em;
+  margin: 0;
+  padding: 0 0 0 16px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  margin-top: 2px;
+}
+
 /* Selections */
 
 .attachments {
@@ -658,8 +749,13 @@ details.tools > .tool:not(summary) {
   background: var(--menu);
 }
 
+/* What is selected in the library */
+.selection .attachment-body {
+  flex-direction: row;
+}
+
 /* Room for the remove button */
-.attachment.text:has(.remove-button) .attachment-body {
+.attachment:is(.text, .selection):has(.remove-button) .attachment-body {
   padding-inline-end: 26px;
 }
 

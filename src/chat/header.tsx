@@ -17,12 +17,13 @@ interface HeaderProps extends Props {
 }
 
 export function Header({ state, actions, onSaveAsNote, onClose }: HeaderProps) {
-  const { conversation, conversations } = state;
+  const { about, conversation, conversations } = state;
+  const heading = `Conversations about ${about === "library" ? "your library" : "this paper"}`;
   return (
     <header class="header">
       <Menu
         class="title-button"
-        title="Conversations about this paper"
+        title={heading}
         label={
           <>
             <span class="ellipsis">{conversation?.title || "New conversation"}</span>
@@ -30,7 +31,7 @@ export function Header({ state, actions, onSaveAsNote, onClose }: HeaderProps) {
           </>
         }
       >
-        <MenuHeading>Conversations about this paper</MenuHeading>
+        <MenuHeading>{heading}</MenuHeading>
         {conversations.map((summary) => (
           <ConversationItems
             key={summary.id}
@@ -81,7 +82,8 @@ interface ConversationProps {
 }
 
 /** Choosing a conversation also shows the place in the document that it is about. */
-function ConversationItems({ summary: { id, title, updatedAt, running, places }, isOpen, actions }: ConversationProps) {
+function ConversationItems({ summary, isOpen, actions }: ConversationProps) {
+  const { id, title, updatedAt, running, waiting, places } = summary;
   const [first, ...others] = places;
   const single = others.length ? undefined : first;
   const showPlace = ({ messageId, attachment }: Place) => {
@@ -92,7 +94,7 @@ function ConversationItems({ summary: { id, title, updatedAt, running, places },
     <>
       <MenuItem
         checked={isOpen}
-        detail={running ? "answering…" : relativeTime(updatedAt)}
+        detail={waiting ? "waiting for you" : running ? "answering…" : relativeTime(updatedAt)}
         note={single && describePlace(single.attachment, title)}
         title={title}
         onSelect={() => {
@@ -153,7 +155,8 @@ function LocationMenu({ state, actions }: Props) {
 const MARK_STYLES: Record<MarkStyle, string> = { highlight: "Highlight", box: "Box", none: "None" };
 
 function MoreMenu({ state, actions }: Props) {
-  const { conversation, running } = state;
+  const { about, conversation, running } = state;
+  const isPaper = about === "paper";
   const started = conversation?.session?.started === true;
   return (
     <Menu class="icon-button" align="right" title="More" label={<Icon name="more" />}>
@@ -163,9 +166,11 @@ function MoreMenu({ state, actions }: Props) {
       <MenuItem disabled={!started} onSelect={actions.copyResumeCommand}>
         Copy terminal command
       </MenuItem>
-      <MenuItem disabled={!conversation?.notes?.keys.length} onSelect={actions.openNote}>
-        Open Zotero note
-      </MenuItem>
+      {isPaper && (
+        <MenuItem disabled={!conversation?.notes?.keys.length} onSelect={actions.openNote}>
+          Open Zotero note
+        </MenuItem>
+      )}
       <MenuSeparator />
       <MenuItem disabled={!conversation} onSelect={() => actions.renameConversation(conversation!.id)}>
         Rename…
@@ -177,17 +182,21 @@ function MoreMenu({ state, actions }: Props) {
       >
         Delete…
       </MenuItem>
-      <MenuSeparator />
-      <MenuHeading>Marks in the document</MenuHeading>
-      {Object.entries(MARK_STYLES).map(([style, label]) => (
-        <MenuItem
-          key={style}
-          checked={style === state.markStyle}
-          onSelect={() => actions.setMarkStyle(style as MarkStyle)}
-        >
-          {label}
-        </MenuItem>
-      ))}
+      {isPaper && (
+        <>
+          <MenuSeparator />
+          <MenuHeading>Marks in the document</MenuHeading>
+          {Object.entries(MARK_STYLES).map(([style, label]) => (
+            <MenuItem
+              key={style}
+              checked={style === state.markStyle}
+              onSelect={() => actions.setMarkStyle(style as MarkStyle)}
+            >
+              {label}
+            </MenuItem>
+          ))}
+        </>
+      )}
       <MenuSeparator />
       <MenuItem onSelect={actions.openSettings}>Settings…</MenuItem>
     </Menu>

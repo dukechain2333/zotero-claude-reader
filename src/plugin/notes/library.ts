@@ -2,7 +2,8 @@
 
 import type { PaperRef } from "../../shared/types.ts";
 import { loadImage } from "../conversations/store.ts";
-import { logError, newId } from "../env.ts";
+import type { Place } from "../conversations/tools.ts";
+import { logError, mainWindow, newId } from "../env.ts";
 import { shrink } from "../images.ts";
 import { prefs } from "../prefs.ts";
 import { pageLabels } from "../reader/view.ts";
@@ -95,19 +96,33 @@ const AUTOMATIC = 1;
 /** Zotero's server does not take longer notes, and then the sync ends with an error. */
 const MAX_NOTE_LENGTH = 500_000;
 
-/** Adds a note to a paper. */
-export async function createNote(item: any, html: string, tag: string): Promise<any> {
+/** A note that is not saved yet. */
+function buildNote(libraryID: number, html: string, tag: string): any {
   if (html.length > MAX_NOTE_LENGTH) throw new Error("This is too long for one Zotero note. Split it up.");
   const note = new Zotero.Item("note");
-  note.libraryID = item.libraryID;
+  note.libraryID = libraryID;
   note.setNote(html);
   note.addTag(tag, AUTOMATIC);
+  return note;
+}
+
+/** Adds a note to a paper. */
+export async function createNote(item: any, html: string, tag: string): Promise<any> {
+  const note = buildNote(item.libraryID, html, tag);
   if (item.isRegularItem()) note.parentID = item.id;
   else note.setCollections(item.getCollections());
   await Zotero.DB.executeTransaction(async () => {
     await note.save(saveOptions());
     if (!item.isRegularItem()) await relate(note, item);
   });
+  return note;
+}
+
+/** Adds a note that belongs to no paper. */
+export async function createLooseNote({ libraryID, collection }: Place, html: string, tag: string): Promise<any> {
+  const note = buildNote(libraryID, html, tag);
+  if (collection) note.addToCollection(collection);
+  await note.saveTx(saveOptions());
   return note;
 }
 
@@ -198,7 +213,8 @@ export async function openItem(item: any): Promise<void> {
   if (item.isNote()) {
     await Zotero.Notes.open(item.id, undefined, { openInWindow: Zotero.Prefs.get("openNoteInNewWindow") });
   } else {
-    await Zotero.getActiveZoteroPane().viewAttachment(item.id);
+    const { ZoteroPane } = await mainWindow();
+    await ZoteroPane.viewAttachment(item.id);
   }
 }
 

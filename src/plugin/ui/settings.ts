@@ -10,6 +10,7 @@ import { defaultLabel, modelLabel, modelOptions } from "../../shared/models.ts";
 import { DEFAULT_QUICK_PROMPTS } from "../../shared/quick-prompts.ts";
 import { defaultLanguage, TRANSLATION_MODEL } from "../translation.ts";
 import { chooseFolder, confirmFolder } from "./dialogs.ts";
+import { initPaperSettings } from "./paper-settings.ts";
 
 const PANE_ID = "claude-reader-settings";
 
@@ -120,6 +121,7 @@ export function initSettings(window: any): void {
   element("quick-prompts").placeholder = DEFAULT_QUICK_PROMPTS;
   element("translation-language").placeholder = `${defaultLanguage()} (automatic)`;
 
+  initPaperSettings(window, element, onClick);
   showKey();
   showFolder();
   showModels();
